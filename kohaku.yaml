@@ -1,0 +1,93 @@
+name: kt-agy
+version: 0.1.0
+# Placeholder floor: raise it to the first KohakuTerrarium release that ships
+# the ExternalCreature API this package binds to.
+framework: ">=2.2.5,<3.0.0"
+description: >-
+  Run your own, signed-in Google Antigravity CLI (agy) as a KohakuTerrarium
+  external creature over ACP. agy keeps its own agent loop; KT tools reach it
+  through a local MCP bridge. It provides no login of its own.
+python_dependencies:
+  - mcp>=1.10,<2
+
+creatures:
+  - name: agy
+    path: creatures/agy
+    description: "A general assistant run by your own agy (gemini-4-hydrogen), with a few KT tools"
+
+llm_backends:
+  - name: agy
+    module: kt_agy.provider
+    class: AgyBackend
+    creature_class: "kt_agy.creature:AgyCreature"
+    display_name: Antigravity CLI (local sign-in)
+    description: >-
+      Runs your signed-in agy as the creature's own agent loop. agy is never
+      used as a model step; the class only lists models and checks agy.
+    credentials: external
+    model_discovery: true
+    # Only agy creatures may pick agy models, and agy creatures pick only agy models.
+    exclusive_models: true
+    locked_creature: true
+
+llm_presets:
+  # thought_level / mode / sandbox are model variants (picker chips); the
+  # base extra_body is each group's default. Discovery suggests the same
+  # groups built from what your agy reports (kt_agy.variants).
+  - name: gemini-4-hydrogen
+    provider: agy
+    model: gemini-4-hydrogen
+    max_context: 1048576
+    extra_body: &agy_defaults
+      thought_level: high
+      mode: default
+      sandbox: false
+    variation_groups: &agy_variants
+      thought_level:
+        low: {extra_body.thought_level: low}
+        medium: {extra_body.thought_level: medium}
+        high: {extra_body.thought_level: high}
+        xhigh: {extra_body.thought_level: xhigh}
+      mode:
+        default: {extra_body.mode: default}
+        accept-edits: {extra_body.mode: accept-edits}
+        auto: {extra_body.mode: auto}
+        plan: {extra_body.mode: plan}
+      sandbox:
+        "off": {extra_body.sandbox: false}
+        "on": {extra_body.sandbox: true}
+  - name: gemini-4-neon
+    provider: agy
+    model: gemini-4-neon
+    max_context: 1048576
+    extra_body: *agy_defaults
+    variation_groups: *agy_variants
+  - name: gemini-4-carbon
+    provider: agy
+    model: gemini-4-carbon
+    max_context: 1048576
+    extra_body: *agy_defaults
+    variation_groups: *agy_variants
+
+ui:
+  sdk: ">=1.1,<2"
+  root: ui
+  entry: ui/index.js
+  styles: [ui/style.css]
+  i18n:
+    en: ui/i18n/en.json
+  handler: kt_agy.ui.owner:AgyUI
+  api: kt_agy.ui.api:router
+  contributes:
+    - kind: settings
+      id: agy
+      label: "Antigravity (agy)"
+      owner: package
+      icon: i-carbon-bot
+      description: agy status and sign-in, models, and defaults for agy creatures.
+    - kind: tab
+      id: creatures
+      label: "agy creatures"
+      owner: package
+      icon: i-carbon-bot
+      description: Running agy creatures and their saved agy homes.
