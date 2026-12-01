@@ -24,7 +24,8 @@ agy 1.5.0 or newer.
 ## Install
 
 ```bash
-kt install ./kt-agy -e      # a local checkout, editable
+kt install @kt-agy          # from TerrariumMarket
+kt install ./kt-agy -e      # or a local checkout, editable
 kt doctor                   # shows "agy 1.5.x at <path>" for the agy backend
 ```
 
