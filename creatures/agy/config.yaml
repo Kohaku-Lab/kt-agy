@@ -1,0 +1,17 @@
+name: agy
+version: "1.0"
+
+controller:
+  llm: agy/gemini-4-hydrogen
+  extra_body:
+    thought_level: low
+    mode: default
+
+system_prompt_file: prompts/system.md
+
+# KohakuTerrarium tools offered to agy through the MCP bridge, next to agy's own.
+tools:
+  - { name: glob, type: builtin }
+  - { name: grep, type: builtin }
+  - { name: tree, type: builtin }
+  - { name: web_search, type: builtin }
