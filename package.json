@@ -1,0 +1,17 @@
+{
+  "name": "kt-agy-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "format": "prettier --write ui/index.js ui/style.css ui/i18n ui/test/index.test.js ui/test/element-plus-mock.js vitest.config.js",
+    "format:check": "prettier --check ui/index.js ui/style.css ui/i18n ui/test/index.test.js ui/test/element-plus-mock.js vitest.config.js"
+  },
+  "devDependencies": {
+    "@vue/test-utils": "^2.4.6",
+    "jsdom": "^29.0.2",
+    "prettier": "^3.6.2",
+    "vitest": "^4.1.4",
+    "vue": "^3.5.32"
+  }
+}
