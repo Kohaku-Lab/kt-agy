@@ -1,0 +1,298 @@
+# kt-agy
+
+A [KohakuTerrarium](https://github.com/Kohaku-Lab/KohakuTerrarium) package that
+runs **your own, already signed-in Google Antigravity CLI (`agy`)** as a KT
+creature: `AgyCreature`, an external creature whose reasoning loop is agy.
+
+Needs KohakuTerrarium 2.2.5 or newer (the `ExternalCreature` API) and
+agy 1.5.0 or newer.
+
+## Rules this package follows
+
+- **agy owns its loop.** agy decides which tools to call, gets their results
+  and ends its turns. KT never uses agy as a model step: the `agy` backend is
+  bound to `AgyCreature`, KT refuses it anywhere a model is needed, and the
+  provider class only lists models and runs `kt doctor`.
+- It talks to agy only through supported interfaces: `agy acp` (the Agent
+  Client Protocol over stdio), MCP servers, custom agents and hooks. It never
+  passes `--dangerously-skip-permissions`.
+- It has no login of its own. It never reads, copies or stores agy
+  credentials, never calls Google APIs and never changes the agy binary. Sign
+  in yourself: run `agy acp --login` in a terminal.
+- It needs agy `>= 1.5.0` and checks the version before it starts agy.
+
+## Install
+
+```bash
+kt install ./kt-agy -e      # a local checkout, editable
+kt doctor                   # shows "agy 1.5.x at <path>" for the agy backend
+```
+
+Python dependencies: KohakuTerrarium and `mcp>=1.10`.
+
+## Use it
+
+Give a creature a model of the `agy` backend. That is all: selecting an agy
+model builds an `AgyCreature` instead of a normal creature.
+
+```yaml
+# creatures/helper/config.yaml
+name: helper
+controller:
+  llm: agy/gemini-4-hydrogen
+  extra_body:            # optional, see "Options"
+    thought_level: low
+    mode: default
+system_prompt_file: system.md
+tools:
+  - glob
+  - name: send_report
+    type: custom
+    module: ./tools.py
+    class: SendReport
+```
+
+The package ships presets `agy/gemini-4-hydrogen`, `agy/gemini-4-neon` and
+`agy/gemini-4-carbon`. Other models your agy offers appear through model
+discovery (the model picker / `kt config`), which reads the list agy reports.
+A creature can switch to another agy model at runtime (`/model`).
+
+The `agy` backend declares `exclusive_models: true` and
+`locked_creature: true`: only agy creatures can select agy models, and an agy
+creature can select only agy models. KT refuses other switches, and its model
+picker hides the models that do not apply.
+
+### Model variants: thought level, mode, sandbox
+
+Every agy preset has three variation groups. They show as variant chips in
+KT's model picker, and they work in a selector:
+`agy/gemini-4-neon@thought_level=low,mode=plan,sandbox=on`.
+
+| Group | Options | Preset default | Sets |
+|---|---|---|---|
+| `thought_level` | the levels agy reports (shipped presets: `low` / `medium` / `high` / `xhigh`) | agy's current level, else `high` | `extra_body.thought_level` |
+| `mode` | `default` / `accept-edits` / `auto` / `plan` (the modes agy reports) | `default` | `extra_body.mode` |
+| `sandbox` | `off` / `on` | `off` | `extra_body.sandbox` |
+
+A preset made from model discovery gets the groups from what your agy
+reports. A variant switch on a running creature applies before its next
+turn: thought level and mode change on the open agy session; a sandbox
+change restarts agy when the next turn starts and resumes the same agy
+session (never mid-turn). A level agy does not offer fails that turn with a
+clear error.
+
+```yaml
+# a preset of your own, with the same groups
+- name: my-agy
+  provider: agy
+  model: gemini-4-neon
+  extra_body: {thought_level: high, mode: default, sandbox: false}
+  variation_groups:
+    thought_level:
+      low: {extra_body.thought_level: low}
+      high: {extra_body.thought_level: high}
+    mode:
+      default: {extra_body.mode: default}
+      plan: {extra_body.mode: plan}
+    sandbox:
+      "off": {extra_body.sandbox: false}
+      "on": {extra_body.sandbox: true}
+```
+
+### Options
+
+Set under `controller.extra_body` (or in a preset's `extra_body`). A
+creature's own value wins over the preset's at start; a later variant switch
+sets `thought_level`, `mode` and `sandbox` again, and keeps the creature's
+other keys.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `system_prompt_mode` | `append` | `append`: KT's prompt is added to agy's own prompt (`_meta.antigravity.systemPrompt.append`). `replace`: agy runs a generated custom agent (`--agent`) whose body is KT's prompt. |
+| `builtin_tools` | all | `replace` mode only: the agy built-in tools the custom agent may use (`[]` = none). KT tools are always offered; do not list `mcp_*` names. |
+| `thought_level` | the preset variant | agy thinking level (`low` / `medium` / `high` / `xhigh`). Without one (a preset with no variants), the profile's `reasoning_effort` when agy offers that value. |
+| `mode` | the preset variant | agy mode: `default`, `accept-edits`, `auto` or `plan`. |
+| `sandbox` | the preset variant (`false`) | Start agy with `--sandbox`. |
+| `add_dirs` | `[]` | Extra folders agy may use (`--add-dir`). |
+| `agy_path` | PATH | The agy binary. When set, it must exist; no other agy is used instead. `KT_AGY_BIN` also works. |
+| `approval_timeout` | `600` | Seconds to wait for an answer to an agy permission prompt; then it is rejected. `0` waits forever. |
+| `disable_telemetry` | `true` | Start agy with `--disable-telemetry`. |
+
+### Default options (Settings)
+
+**Settings → Antigravity (agy) → Defaults for agy creatures** stores defaults
+for every agy creature in `<KT config dir>/kt-agy/defaults.json`: `agy_path`,
+`system_prompt_mode`, `approval_timeout` and `disable_telemetry`. A creature
+reads them when it starts and on a model switch. A creature's `extra_body`
+wins over a default; a default wins over the built-in default in the table
+above. Thought level, mode and sandbox are model variants, not defaults; the
+same keys in an older `defaults.json` are ignored.
+
+A default `agy_path` must exist, like one in `extra_body`; it is also the agy
+that model discovery and `kt doctor` use.
+
+`thought_level` order, highest first: the creature's `extra_body` or the
+selected variant (strict) → the profile's `reasoning_effort` → the value saved
+with a resumed session → agy's own default. `mode`: `extra_body` or variant
+(strict) → the saved value → agy's own default. A strict value agy does not
+offer fails the turn; the others are skipped.
+
+Model, thought level and mode are applied to every agy session open (agy
+resets them on open). An explicit value agy does not offer fails the turn with
+a clear error. agy may lower a thought level by itself; the applied value is
+read back and logged.
+
+## What each KT feature maps to
+
+| KT feature | In agy |
+|---|---|
+| Conversation | One `agy acp` process and one agy session per creature. Each KT turn is a `session/prompt`; text, thoughts, tool calls and usage stream back as KT output. |
+| System prompt | `append` or `replace` (see Options). A changed prompt (group join, `update_system_prompt`) is applied when the next turn starts: agy is restarted and the same agy session is resumed. Never mid-turn. |
+| KT tools and sub-agents | A local MCP bridge (`mcp_kt_<tool>`). Sub-agents appear as `mcp_kt_subagent_<name>` with one `task` argument. Calls run through KT's normal plugin chain and show as normal KT tool activity. Images in results reach agy. |
+| Channels and triggers | Messages arrive as prompts prefixed with their origin, e.g. `[Channel 'ops' from alice]: ...`, `[Trigger timer]: ...`. Output wiring works as for any creature. |
+| Steering | Input that arrives during a turn is sent as another `session/prompt`; agy folds it into the running turn. |
+| Interrupt | `session/cancel`. agy stops shell commands and cancels the MCP call, which cancels the KT tool. Open approvals are answered "cancelled". |
+| KT plugins (sandbox, permgate, budget, ...) | A generated `hooks.json` `PreToolUse` hook asks KT about every agy built-in tool, named after the KT tool it resembles (`run_command` -> `bash`, `read_file` -> `read`, `write_file` -> `write`, `edit_file` -> `edit`). A plugin can allow, deny (agy reports the reason and continues) or change the arguments. KT's own tools are auto-approved there, because the plugin chain already runs inside the KT tool call. |
+| Approvals | agy's permission prompts become KT confirm dialogs (the same ones permgate uses). No answer in time means reject. A reject ends agy's turn (agy behaviour). |
+| Model switch | Another agy model of the creature's backend, applied before the next turn. |
+| Usage | Token use per turn (input, output, cached, thought tokens) and context fill from agy. |
+| Resume | The agy session id, home folder, model and settings are saved with the KT session. On resume the same home is reopened and the agy session continued with `session/resume` (no replay). If agy no longer has that session, a fresh agy conversation starts and a warning is logged. |
+| Images | Input images (as `data:` URLs) are attached to prompts; images agy replies with are shown. |
+
+### Where agy keeps its files
+
+Each creature gets an isolated agy home (`--gemini-dir`) at
+`<KT config dir>/kt-agy/creatures/<name>-<id>/`: agy's config (`config/`:
+generated `hooks.json`, custom agent) and data (`antigravity-cli/`, including
+its conversations). Your own `~/.gemini` is not read or written; sign-in still
+works. The home is kept while the KT session can be resumed, and deleted when
+the creature stops without a session store. Homes of deleted KT sessions are
+not removed automatically; remove them in the **agy creatures** dashboard
+tab (see below). A home of a creature with a session store records its KT
+session file in `kt/session.json`. Model discovery uses
+`<KT config dir>/kt-agy/discovery/`.
+
+The agy process starts with a new creature; the agy session opens on its
+first turn, so it sees the creature's final prompt and tools. A resumed
+creature starts agy when its saved state is restored.
+
+## Dashboard UI
+
+kt-agy ships a KT UI extension (the `ui:` block of `kohaku.yaml`; see KT's
+`docs/en/guides/ui-extensions.md`). On a single-user host it is on by
+default; Catalog → Installed has its switch.
+
+**Settings → Antigravity (agy)** (owner: the package handler
+`kt_agy.ui.owner:AgyUI`):
+
+- **agy status**: the agy binary and where it was found (`agy_path` default,
+  `KT_AGY_BIN`, `PATH` or `~/.local/bin`), its version (a warning below
+  1.5.0), and the sign-in state with the account tier. The check is the
+  same probe model discovery uses: it starts `agy acp`, opens and closes one
+  session and never sends a prompt. The result is kept until you press
+  **Refresh**. kt-agy never signs in for you: when agy is not signed in, run
+  `agy acp --login` in a terminal, then Refresh.
+- **Models**: the models agy offers, agy's current default model, and their
+  thought levels.
+- **Defaults for agy creatures**: see [Default options](#default-options-settings).
+  Under multi-user mode only an admin can save them.
+
+**agy creatures** tab (raw routes `kt_agy.ui.api:router`, served under
+`/api/ext/kt-agy/`):
+
+- **Running agy creatures** of your engine in this KT process: name, KT
+  session, agy session id, model / thought level / mode, the last context use
+  (used / size) and the state (`idle`, `turn running`, `steering`, `waiting
+  for approval`, `agy not running`), with **Open session**. The list
+  refreshes every 5 seconds.
+- **Saved agy homes** under `<KT config dir>/kt-agy/creatures/`: size, last
+  use, and a mark when the home's KT session file no longer exists (or when a
+  home has no session record). **Remove** deletes a home after a
+  confirmation. A home in use (a creature open in this process, or a running
+  agy of another KT process) cannot be removed. Listing and removing homes
+  need the admin rule (`require_admin`: the admin token, and the admin role
+  under multi-user mode).
+
+| Route | Purpose |
+|---|---|
+| `GET /api/ext/kt-agy/creatures` | running agy creatures of the caller's engine |
+| `GET /api/ext/kt-agy/homes` | saved homes (admin) |
+| `DELETE /api/ext/kt-agy/homes/{name}` | remove a saved home (admin); 409 when in use, 404 when unknown |
+
+Owner actions (`POST /api/extensions/owner/call`, owner `package:kt-agy`):
+`refresh` (check agy again) and `save_defaults` (`{"defaults": {...}}`).
+
+## Known limits
+
+- Files in the working folder and its parents up to the git root still load:
+  `AGENTS.md`, `GEMINI.md` and `.agents/` (including its `hooks.json`).
+  `--gemini-dir` isolates only the personal configuration.
+- KT compaction and history edits (regenerate, edit, rewind, continuing
+  another branch) are not available: agy owns the conversation. agy may
+  compact on its own.
+- agy sends thoughts only on some turns.
+- A prompt, folder or tool-set change restarts agy at the next turn (a few
+  seconds); the conversation is kept through `session/resume`.
+- A forked KT session shares the agy conversation of its parent up to the
+  fork, and both continue the same agy session id.
+- The MCP bridge and hook command run with the KT process's Python
+  (`sys.executable`); a packaged app whose executable is not a Python
+  interpreter needs that interpreter mode.
+
+## Package layout
+
+| Module | Purpose |
+|---|---|
+| `kt_agy.creature` | `AgyCreature`: `assembly` (the class), `harness` (process, home, session, resume), `turn` (prompts, steering, interrupt, update mapping), `model` (model / thought level / mode), `tools` (KT tools and sub-agents for the bridge), `policy` (PreToolUse hook host, approvals), `status` (dashboard snapshot), `options`, `defaults` (package defaults file), `home` (homes, session records, listing, removal), `registry` (creatures open in this process), `render` (pure value translations). |
+| `kt_agy.acp` | Asyncio ACP client: starts `agy acp`, checks the version, does JSON-RPC framing, routes answers and notifications, manages sessions, parses `session/update` events, builds prompt content. |
+| `kt_agy.channel` | Local loopback channel between the helpers that agy starts and the KT process (token-checked TCP on `127.0.0.1`; the connection file is `0600`). |
+| `kt_agy.mcp_bridge` | Stdio MCP server that agy starts; forwards tool listing and calls to a KT tool host. A cancelled MCP call cancels the KT call. |
+| `kt_agy.workspace` | Agy home layout, custom agent files, `hooks.json`, and the hook command that asks a KT hook host. |
+| `kt_agy.provider` | The `agy` backend's class: model discovery and `kt doctor` only. |
+| `kt_agy.discovery` | The no-prompt `session/new` probe (models, default model, account tier) and its cache. |
+| `kt_agy.ui` | Dashboard UI backend: `status` (agy status check), `owner` (Settings owner), `api` (dashboard routes). The frontend is `ui/` (plain ESM, no build step). |
+
+## agy behaviour this package relies on (agy 1.5.20)
+
+The live tests check these (`KT_AGY_LIVE=1`):
+
+- Text streams as `agent_message_chunk`; thoughts as `agent_thought_chunk`,
+  not on every turn. `usage_update` has `{used, size}`. The `session/prompt`
+  result has `stopReason` and `usage` (`inputTokens`, `outputTokens`,
+  `cachedReadTokens`, `cachedWriteTokens`, `thoughtTokens`, `totalTokens`).
+- MCP tools from `session/new` reach the model as `mcp_<server>_<tool>`. agy
+  asks `request_permission` for each MCP call, unless a hook answers
+  `auto_approve`.
+- `_meta.antigravity.systemPrompt.append` adds to agy's system prompt.
+- A custom agent (`--agent`) replaces agy's prompt. Its `tools` allow-list
+  limits built-in tools. A name of an MCP tool in that list breaks the agent
+  (the error arrives as message text with `end_turn`; `AgyCreature` reports it
+  as a turn error). A custom agent sees an MCP server only when the server is
+  in `session/new` `mcpServers` and is also named in the agent's frontmatter
+  `mcpServers`, with `tools: {<name>: {eager: true}}`.
+- A second `session/prompt` during a turn steers that turn: the first request
+  answers `end_turn` at once and the turn continues under the second.
+- `session/cancel` answers `cancelled`, stops running shell commands and
+  cancels MCP calls.
+- `session/load` replays history; `session/resume` does not. Both reset
+  `model`, `thought_level` and `mode` to agy's defaults.
+- A rejected permission fails the tool and ends the turn at once. A hook
+  `deny` fails the tool and the turn continues. A hook `overwrite` changes the
+  arguments the tool runs with (it shows in the tool output, not in the
+  `tool_call` updates).
+
+## Development
+
+```bash
+uv venv .venv
+uv pip install --python .venv/bin/python -e ".[dev]"
+uv pip install --python .venv/bin/python -e ../KohakuTerrarium   # a KT checkout with the external-creature API
+.venv/bin/python -m pytest tests/unit tests/integration          # scripted fake agy (tests/fakes/fake_agy.py)
+KT_AGY_LIVE=1 .venv/bin/python -m pytest tests/live              # real agy, a few short prompts
+black kt_agy tests && ruff check kt_agy tests
+npm install && npm test && npm run format:check                    # dashboard UI (vitest + prettier)
+```
+
+`ui/test/kt-sdk/` is a copy of KT's SDK test double
+(`kohakuterrarium/web_dist/ext-shared/testing/`, what `kt extension new --ui`
+places there); refresh it when the SDK changes.

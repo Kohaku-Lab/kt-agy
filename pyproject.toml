@@ -1,0 +1,36 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kt-agy"
+version = "0.1.0"
+description = "KohakuTerrarium package running your own, signed-in Antigravity CLI (agy) as an external creature."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+dependencies = [
+    "kohakuterrarium>=2.2.5",
+    "mcp>=1.10,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pytest-asyncio", "ruff", "black", "pyyaml"]
+
+[project.scripts]
+kt-agy-mcp-bridge = "kt_agy.mcp_bridge.server:main"
+kt-agy-hook = "kt_agy.workspace.hook_command:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["kt_agy"]
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+select = ["F401", "F841", "PLW1514"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = ["live: runs the real agy CLI (set KT_AGY_LIVE=1)"]
