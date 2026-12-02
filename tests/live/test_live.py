@@ -341,6 +341,34 @@ async def test_j_pre_tool_use_hook_deny_and_overwrite(rig):
     assert not (rig.ws / "note.txt").exists()
 
 
+async def test_j2_skip_permissions_still_goes_through_the_kt_hook(rig):
+    seen = []
+
+    class Policy:
+        async def pre_tool_use(self, call):
+            seen.append(call.tool_name)
+            if call.tool_name == "write_file":
+                return HookDecision("deny", reason="KT policy blocks writes")
+            return HookDecision("allow")
+
+        async def on_event(self, event, payload):
+            return {}
+
+    rig.home.write_hooks(render_hooks(rig.home.channel_file))
+    async with ChannelServer(rig.home.channel_file, hook_host=Policy()):
+        async with rig.client(skip_permissions=True) as client:
+            session = await rig.session(client)
+            _, events = await run(
+                session,
+                "Create note.txt containing 'hi' and report the outcome.",
+            )
+    outputs = json.dumps([e.raw for e in events if isinstance(e, ev.ToolCallUpdate)])
+    assert "write_file" in seen
+    assert "denied by pre-tool hook: KT policy blocks writes" in outputs
+    assert rig.permissions == []
+    assert not (rig.ws / "note.txt").exists()
+
+
 async def test_k_home_is_isolated_but_project_files_load(rig, tmp_path):
     (rig.home.root / "GEMINI.md").write_text("The home code word is HERON-8.\n")
     subprocess.run(["git", "init", "-q", str(rig.ws)], check=True)
