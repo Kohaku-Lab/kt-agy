@@ -1,5 +1,5 @@
 name: kt-agy
-version: 0.1.0
+version: 0.1.1
 # Placeholder floor: raise it to the first KohakuTerrarium release that ships
 # the ExternalCreature API this package binds to.
 framework: ">=2.2.5,<3.0.0"
