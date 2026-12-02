@@ -30,6 +30,8 @@
   "approvalTimeoutHint": "Seconds to wait for an answer to an agy permission prompt, then reject. 0 waits forever. Empty: 600.",
   "telemetry": "Disable telemetry",
   "telemetryHint": "Start agy with --disable-telemetry.",
+  "skipPermissions": "Skip permission prompts",
+  "skipPermissionsHint": "Start agy with --dangerously-skip-permissions: agy runs its own tools without asking you. KohakuTerrarium plugins that gate tools (sandbox, permission gate) still apply. Off unless you turn it on; a creature can override it with extra_body.skip_permissions.",
   "agyPath": "agy_path",
   "agyPathHint": "Absolute path of the agy binary. Empty: KT_AGY_BIN, then PATH, then ~/.local/bin.",
   "agyDefault": "agy default",

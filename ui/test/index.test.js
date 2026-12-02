@@ -87,14 +87,18 @@ test("helpers: sizes, context, form round trip, error messages", () => {
     agy_path: "",
     system_prompt_mode: "replace",
     disable_telemetry: "false",
+    skip_permissions: "",
     approval_timeout: "0",
   })
   expect(defaultsFromForm(form)).toEqual({
     agy_path: null,
     system_prompt_mode: "replace",
     disable_telemetry: false,
+    skip_permissions: null,
     approval_timeout: 0,
   })
+  expect(formFromDefaults({ skip_permissions: true }).skip_permissions).toBe("true")
+  expect(defaultsFromForm({ ...form, skip_permissions: "true" }).skip_permissions).toBe(true)
   expect(activityTone("idle")).toBe("success")
   expect(activityTone("stopped")).toBe("info")
   expect(activityTone("approval")).toBe("warning")
@@ -194,6 +198,7 @@ test("settings: save sends only set keys, keeps the form, reports errors", async
         agy_path: null,
         system_prompt_mode: "replace",
         disable_telemetry: null,
+        skip_permissions: null,
         approval_timeout: 30,
       },
     },

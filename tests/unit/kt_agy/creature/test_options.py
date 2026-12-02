@@ -19,6 +19,7 @@ class TestParseOptions:
         assert options.builtin_tools is None
         assert options.approval_timeout == DEFAULT_APPROVAL_TIMEOUT
         assert options.disable_telemetry is True
+        assert options.skip_permissions is False
 
     def test_every_key(self):
         options = parse_options(
@@ -32,6 +33,7 @@ class TestParseOptions:
                 "add_dirs": "~/docs",
                 "approval_timeout": 0,
                 "disable_telemetry": False,
+                "skip_permissions": True,
                 "temperature": 0.2,
             }
         )
@@ -42,6 +44,7 @@ class TestParseOptions:
         assert options.sandbox and options.add_dirs == ("~/docs",)
         assert options.approval_timeout is None
         assert options.disable_telemetry is False
+        assert options.skip_permissions is True
 
     def test_empty_allow_list_means_no_builtins(self):
         assert parse_options({"builtin_tools": []}).builtin_tools == ()

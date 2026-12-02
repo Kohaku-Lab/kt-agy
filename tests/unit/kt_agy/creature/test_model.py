@@ -126,6 +126,22 @@ async def test_a_variant_switch_applies_thought_level_and_mode_live(agy, tmp_pat
         assert not creature.agy_restart_pending()
 
 
+async def test_changing_skip_permissions_restarts_agy_at_the_next_turn(agy, tmp_path):
+    flag = "--dangerously-skip-permissions"
+    creature, _ = build_agy(tmp_path)
+    async with creature:
+        await creature.run("echo one")
+        assert flag not in argv_lines(agy)[0]
+        await creature.set_model(
+            "gemini-4-hydrogen", {"extra_body": {"skip_permissions": True}}
+        )
+        assert creature.agy_restart_pending()
+        await creature.run("echo two")
+        assert flag in argv_lines(agy)[-1]
+        assert sent(agy, "session/resume")[-1]["sessionId"] == "s-1"
+        assert not creature.agy_restart_pending()
+
+
 async def test_a_sandbox_variant_restarts_agy_at_the_next_turn_only(agy, tmp_path):
     creature, _ = build_agy(tmp_path)
     async with creature:

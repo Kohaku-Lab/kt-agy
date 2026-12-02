@@ -19,6 +19,7 @@ DEFAULT_KEYS = (
     "system_prompt_mode",
     "approval_timeout",
     "disable_telemetry",
+    "skip_permissions",
 )
 
 
@@ -39,6 +40,7 @@ class AgyOptions:
     add_dirs: tuple[str, ...] = ()
     approval_timeout: float | None = DEFAULT_APPROVAL_TIMEOUT
     disable_telemetry: bool = True
+    skip_permissions: bool = False
 
     @property
     def replace_prompt(self) -> bool:
@@ -61,6 +63,13 @@ def _timeout(value: Any) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
         return float(value)
     raise AgyOptionError("extra_body.approval_timeout must be a positive number or 0")
+
+
+def _flag(body: dict[str, Any], key: str) -> bool:
+    value = body.get(key, False)
+    if not isinstance(value, bool):
+        raise AgyOptionError(f"extra_body.{key} must be true or false")
+    return value
 
 
 def parse_options(
@@ -114,6 +123,7 @@ def parse_options(
             body.get("approval_timeout", DEFAULT_APPROVAL_TIMEOUT)
         ),
         disable_telemetry=bool(body.get("disable_telemetry", True)),
+        skip_permissions=_flag(body, "skip_permissions"),
     )
 
 

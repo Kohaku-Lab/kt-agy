@@ -14,8 +14,9 @@ agy 1.5.0 or newer.
   bound to `AgyCreature`, KT refuses it anywhere a model is needed, and the
   provider class only lists models and runs `kt doctor`.
 - It talks to agy only through supported interfaces: `agy acp` (the Agent
-  Client Protocol over stdio), MCP servers, custom agents and hooks. It never
-  passes `--dangerously-skip-permissions`.
+  Client Protocol over stdio), MCP servers, custom agents and hooks. It passes
+  `--dangerously-skip-permissions` only when you set `skip_permissions`
+  yourself (off by default).
 - It has no login of its own. It never reads, copies or stores agy
   credentials, never calls Google APIs and never changes the agy binary. Sign
   in yourself: run `agy acp --login` in a terminal.
@@ -118,12 +119,14 @@ other keys.
 | `agy_path` | PATH | The agy binary. When set, it must exist; no other agy is used instead. `KT_AGY_BIN` also works. |
 | `approval_timeout` | `600` | Seconds to wait for an answer to an agy permission prompt; then it is rejected. `0` waits forever. |
 | `disable_telemetry` | `true` | Start agy with `--disable-telemetry`. |
+| `skip_permissions` | `false` | Start agy with `--dangerously-skip-permissions`: agy runs its own tools without asking. Changing it restarts agy before the next turn. |
 
 ### Default options (Settings)
 
 **Settings → Antigravity (agy) → Defaults for agy creatures** stores defaults
 for every agy creature in `<KT config dir>/kt-agy/defaults.json`: `agy_path`,
-`system_prompt_mode`, `approval_timeout` and `disable_telemetry`. A creature
+`system_prompt_mode`, `approval_timeout`, `disable_telemetry` and
+`skip_permissions`. A creature
 reads them when it starts and on a model switch. A creature's `extra_body`
 wins over a default; a default wins over the built-in default in the table
 above. Thought level, mode and sandbox are model variants, not defaults; the

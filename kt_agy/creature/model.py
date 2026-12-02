@@ -118,8 +118,8 @@ class AgyModelMixin:
         """Switch the agy session to ``model`` with the new profile's options.
 
         Called between turns (a model or variant switch). Model, thought
-        level and mode apply now. A changed launch option (sandbox, agy path,
-        prompt mode, folders) restarts agy when the next turn starts, which
+        level and mode apply now. A changed launch option (sandbox, skip_permissions,
+        agy path, prompt mode, folders) restarts agy when the next turn starts, which
         resumes the same agy session.
 
         Raises:

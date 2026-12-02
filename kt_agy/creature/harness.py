@@ -176,6 +176,7 @@ class AgyHarnessMixin:
             options.sandbox,
             options.add_dirs,
             options.disable_telemetry,
+            options.skip_permissions,
         )
         if options.replace_prompt:
             return (launch, *signature)
@@ -284,6 +285,7 @@ class AgyHarnessMixin:
             agent=agent,
             sandbox=options.sandbox,
             disable_telemetry=options.disable_telemetry,
+            skip_permissions=options.skip_permissions,
             **home.launch_options(),
         )
         client = AcpClient(

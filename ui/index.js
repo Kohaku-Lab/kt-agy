@@ -55,7 +55,7 @@ export function errorMessage(error) {
   return error?.message || String(error)
 }
 
-const BOOL_KEYS = ["disable_telemetry"]
+const BOOL_KEYS = ["disable_telemetry", "skip_permissions"]
 const TEXT_KEYS = ["agy_path", "system_prompt_mode"]
 
 /** The editable form of a saved defaults dict (every field a string). */
@@ -242,6 +242,13 @@ export const SettingsSection = {
         <SettingsRow :title="kt.t('telemetry')" :hint="kt.t('telemetryHint')">
           <ElSelect v-model="form.disable_telemetry" size="small" style="width: 10rem" :empty-values="[null, undefined]" data-test="disable_telemetry" :disabled="!state.can_edit">
             <ElOption value="" :label="kt.t('builtinDefault', { value: kt.t('on') })" />
+            <ElOption value="true" :label="kt.t('on')" />
+            <ElOption value="false" :label="kt.t('off')" />
+          </ElSelect>
+        </SettingsRow>
+        <SettingsRow :title="kt.t('skipPermissions')" :hint="kt.t('skipPermissionsHint')">
+          <ElSelect v-model="form.skip_permissions" size="small" style="width: 10rem" :empty-values="[null, undefined]" data-test="skip_permissions" :disabled="!state.can_edit">
+            <ElOption value="" :label="kt.t('builtinDefault', { value: kt.t('off') })" />
             <ElOption value="true" :label="kt.t('on')" />
             <ElOption value="false" :label="kt.t('off')" />
           </ElSelect>

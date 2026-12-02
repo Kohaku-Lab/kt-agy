@@ -61,6 +61,7 @@ class TestStore:
             {"system_prompt_mode": "prepend"},
             {"approval_timeout": -5},
             {"disable_telemetry": 1},
+            {"skip_permissions": "yes"},
             {"agy_path": ["x"]},
         ],
     )
@@ -102,6 +103,12 @@ class TestParseOptions:
         assert parse_options({}, defaults) == parse_options({})
 
 
+def _dir(parent, name):
+    folder = parent / name
+    folder.mkdir()
+    return folder
+
+
 class TestCreatureUsesDefaults:
     async def test_defaults_apply_when_extra_body_is_silent(self, agy, tmp_path):
         save_defaults({"system_prompt_mode": "replace", "disable_telemetry": False})
@@ -111,6 +118,23 @@ class TestCreatureUsesDefaults:
             assert "--disable-telemetry" not in argv
             assert "--agent" in argv
             assert creature._agy_options.replace_prompt
+
+    async def test_skip_permissions_is_off_until_a_default_or_creature_sets_it(
+        self, agy, tmp_path
+    ):
+        flag = "--dangerously-skip-permissions"
+        creature, _ = build_agy(tmp_path)
+        async with creature:
+            assert flag not in argv_lines(agy)[0]
+        save_defaults({"skip_permissions": True})
+        creature, _ = build_agy(_dir(tmp_path, "b"))
+        async with creature:
+            assert flag in argv_lines(agy)[-1]
+        creature, _ = build_agy(
+            _dir(tmp_path, "c"), extra_body={"skip_permissions": False}
+        )
+        async with creature:
+            assert flag not in argv_lines(agy)[-1]
 
     async def test_extra_body_wins(self, agy, tmp_path):
         save_defaults({"disable_telemetry": False})

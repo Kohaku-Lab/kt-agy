@@ -41,10 +41,9 @@ def clean_defaults(values: dict[str, Any]) -> dict[str, Any]:
         if value is None or (isinstance(value, str) and not value.strip()):
             continue
         clean[key] = value.strip() if isinstance(value, str) else value
-    if "disable_telemetry" in clean and not isinstance(
-        clean["disable_telemetry"], bool
-    ):
-        raise AgyOptionError("default disable_telemetry must be true or false")
+    for key in ("disable_telemetry", "skip_permissions"):
+        if key in clean and not isinstance(clean[key], bool):
+            raise AgyOptionError(f"default {key} must be true or false")
     parse_options({}, clean)
     return clean
 
