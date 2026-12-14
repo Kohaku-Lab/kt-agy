@@ -161,6 +161,31 @@ export const SettingsSection = {
       }
     }
 
+    // CLI login happens outside KT. Reuse the manual probe only when the
+    // user returns to a signed-out view, never on a background timer.
+    function recheckSignIn() {
+      if (document.hidden || busy.value || checking.value) return
+      if (status.value?.signed_in === false) refresh()
+    }
+
+    // The first owner snapshot can be cached. Later pushes include the
+    // result of our own probe, so never retry in response to those.
+    watch(
+      owner.state,
+      (next, previous) => {
+        if (next && !previous) recheckSignIn()
+      },
+      { immediate: true },
+    )
+    onMounted(() => {
+      window.addEventListener("focus", recheckSignIn)
+      document.addEventListener("visibilitychange", recheckSignIn)
+    })
+    onBeforeUnmount(() => {
+      window.removeEventListener("focus", recheckSignIn)
+      document.removeEventListener("visibilitychange", recheckSignIn)
+    })
+
     async function save() {
       busy.value = "save"
       try {
