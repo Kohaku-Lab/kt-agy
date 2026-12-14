@@ -193,9 +193,10 @@ default; Catalog → Installed has its switch.
   `KT_AGY_BIN`, `PATH` or `~/.local/bin`), its version (a warning below
   1.5.0), and the sign-in state with the account tier. The check is the
   same probe model discovery uses: it starts `agy acp`, opens and closes one
-  session and never sends a prompt. The result is kept until you press
-  **Refresh**. kt-agy never signs in for you: when agy is not signed in, run
-  `agy acp --login` in a terminal, then Refresh.
+  session and never sends a prompt. If you see **Not signed in**, run
+  `agy acp --login` in a terminal. Settings rechecks a signed-out result
+  when you return to the window or browser tab, or reopen this section.
+  You can also press **Refresh** at any time.
 - **Models**: the models agy offers, agy's current default model, and their
   thought levels.
 - **Defaults for agy creatures**: see [Default options](#default-options-settings).

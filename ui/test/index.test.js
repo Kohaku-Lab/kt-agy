@@ -168,6 +168,61 @@ test("settings: missing binary and first check in progress", async () => {
   expect(wrapper.find("[data-test=binary]").text()).toContain("Cannot find the agy binary.")
 })
 
+test("settings: returning from CLI login refreshes a signed-out view once", async () => {
+  const signedOut = ownerState({ signed_in: false, tier: null, models: [] })
+  const host = createMockHost({
+    messages: { en },
+    owner: {
+      state: { ...signedOut, status: null, checking: true },
+      actions: { refresh: () => host.emit("state", ownerState()) },
+    },
+  })
+  const wrapper = mount(SettingsSection)
+  const focus = () => window.dispatchEvent(new Event("focus"))
+  focus()
+  host.emit("state", signedOut)
+  await flush()
+  expect(host.ownerCalls).toEqual([])
+  expect(wrapper.find("[data-test=signin]").text()).toContain("Not signed in")
+
+  document.dispatchEvent(new Event("visibilitychange"))
+  expect(host.ownerCalls).toHaveLength(1)
+  focus()
+  await flush()
+  expect(wrapper.find("[data-test=signin]").text()).toContain("Signed in · Pro")
+  expect(wrapper.findAll("[data-test=model]")).toHaveLength(2)
+  focus()
+  expect(host.ownerCalls).toEqual([{ action: "refresh", args: {} }])
+  wrapper.unmount()
+})
+
+test("settings: recheck cached sign-out on reopen, skip hidden and unmounted views", async () => {
+  const host = createMockHost({
+    messages: { en },
+    owner: { state: null, actions: { refresh: () => {} } },
+  })
+  const wrapper = mount(SettingsSection)
+  host.emit("state", ownerState({ signed_in: false, tier: null, models: [] }))
+  await flush()
+  expect(host.ownerCalls).toHaveLength(1)
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+  try {
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(host.ownerCalls).toHaveLength(1)
+  } finally {
+    hidden.mockRestore()
+  }
+  window.dispatchEvent(new Event("focus"))
+  expect(host.ownerCalls).toHaveLength(2)
+  document.dispatchEvent(new Event("visibilitychange"))
+  await flush()
+  expect(host.ownerCalls).toHaveLength(2)
+  wrapper.unmount()
+  window.dispatchEvent(new Event("focus"))
+  document.dispatchEvent(new Event("visibilitychange"))
+  expect(host.ownerCalls).toHaveLength(2)
+})
+
 test("settings: refresh calls the owner", async () => {
   const host = createMockHost({
     messages: { en },
