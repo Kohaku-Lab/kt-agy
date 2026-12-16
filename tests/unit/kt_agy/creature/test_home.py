@@ -23,6 +23,9 @@ from kt_agy.creature.home import (
 )
 from kt_agy.workspace.layout import AgyHome
 
+if sys.platform == "win32":
+    import _winapi
+
 
 def test_new_home_is_unique_and_under_the_config_dir(isolated_config):
     first, second = new_home("my creature/../x"), new_home("my creature/../x")
@@ -103,6 +106,16 @@ def test_live_process_records(isolated_config):
     assert has_live_process(home)
 
 
+def link_dir(link, target) -> None:
+    """A directory link: a symlink, or a junction where Windows refuses symlinks."""
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if sys.platform != "win32":
+            raise
+        _winapi.CreateJunction(str(target), str(link))
+
+
 def test_remove_saved_home_refuses_used_unknown_and_outside_names(
     isolated_config, tmp_path
 ):
@@ -118,7 +131,7 @@ def test_remove_saved_home_refuses_used_unknown_and_outside_names(
             remove_saved_home(name, set())
     outside = tmp_path / "outside"
     outside.mkdir()
-    (homes_root() / "link").symlink_to(outside)
+    link_dir(homes_root() / "link", outside)
     with pytest.raises(HomeError):
         remove_saved_home("link", set())
     assert outside.is_dir() and live.root.is_dir() and other.root.is_dir()

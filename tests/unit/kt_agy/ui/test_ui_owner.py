@@ -51,9 +51,12 @@ def recorder(owner):
     return pushes
 
 
-async def settle():
-    for _ in range(5):
-        await asyncio.sleep(0)
+async def until(condition, timeout: float = 10.0) -> None:
+    """Wait until ``condition()`` holds; the check starts after a worker thread."""
+    deadline = asyncio.get_running_loop().time() + timeout
+    while not condition():
+        assert asyncio.get_running_loop().time() < deadline, "condition not reached"
+        await asyncio.sleep(0.01)
 
 
 async def test_first_view_checks_once_and_pushes():
@@ -67,7 +70,7 @@ async def test_first_view_checks_once_and_pushes():
     assert state["choices"]["mode"] == ["default", "accept-edits", "auto", "plan"]
     await owner_state(owner, Ctx())
     check.gate.set()
-    await settle()
+    await until(lambda: pushes and pushes[-1][1]["checking"] is False)
     assert check.calls == [(None, False)]
     event, data, user = pushes[-1]
     assert (event, user, data["checking"]) == ("state", None, False)
@@ -122,7 +125,7 @@ async def test_save_defaults_validates_stores_and_rechecks_a_new_path(tmp_path):
 
     path = str(tmp_path / "agy")
     await owner_call(owner, "save_defaults", {"defaults": {"agy_path": path}}, Ctx())
-    await settle()
+    await until(lambda: check.calls)
     assert check.calls == [(path, False)]
     with pytest.raises(OwnerArgumentError):
         await owner_call(owner, "save_defaults", {"defaults": ["x"]}, Ctx())
@@ -172,7 +175,7 @@ async def test_a_new_agy_path_is_checked_after_a_running_check(tmp_path):
     owner = AgyUI(check)
     pushes = recorder(owner)
     await owner_state(owner, Ctx())
-    await settle()
+    await until(lambda: check.calls)
     path = str(tmp_path / "agy")
     saving = asyncio.create_task(
         owner_call(owner, "save_defaults", {"defaults": {"agy_path": path}}, Ctx())
@@ -199,6 +202,6 @@ async def test_aclose_cancels_a_running_check():
     owner = AgyUI(check)
     recorder(owner)
     await owner_state(owner, Ctx())
-    await settle()
+    await until(lambda: check.calls)
     await owner.aclose()
     assert owner._status is None
