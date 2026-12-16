@@ -3,10 +3,12 @@
 import asyncio
 import json
 import os
+import socket
 import stat
 
 import pytest
 
+from kt_agy.channel import client as client_mod
 from kt_agy.channel.client import ChannelClient
 from kt_agy.channel.protocol import ChannelInfo, channel_path, read_info, write_info
 from kt_agy.channel.server import ChannelServer
@@ -202,7 +204,24 @@ def test_channel_path_and_bad_file(tmp_path, monkeypatch):
     assert read_info(tmp_path / "deep" / "ok.json") == ChannelInfo("h", 1, "t")
 
 
+def closed_port() -> int:
+    """A loopback port nothing listens on."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
 async def test_unreachable_channel(tmp_path):
-    write_info(tmp_path / "c.json", ChannelInfo("127.0.0.1", 1, "t"))
+    write_info(tmp_path / "c.json", ChannelInfo("127.0.0.1", closed_port(), "t"))
     with pytest.raises(BridgeError, match="not reachable"):
         await ChannelClient.connect_file(tmp_path / "c.json", "bridge")
+
+
+async def test_a_silent_endpoint_times_out(tmp_path, monkeypatch):
+    async def never(*args, **kwargs):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(client_mod.asyncio, "open_connection", never)
+    monkeypatch.setattr(client_mod, "CONNECT_TIMEOUT", 0.05)
+    with pytest.raises(BridgeError, match="no answer in 0.05s"):
+        await ChannelClient.connect(ChannelInfo("127.0.0.1", 9, "t"), "hook")

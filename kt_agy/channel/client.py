@@ -10,6 +10,7 @@ from typing import Any
 
 from kt_agy.channel.protocol import (
     AUTH_TIMEOUT,
+    CONNECT_TIMEOUT,
     LINE_LIMIT,
     METHOD_CANCEL,
     ChannelInfo,
@@ -34,11 +35,13 @@ class ChannelClient:
     @classmethod
     async def connect(cls, info: ChannelInfo, role: str) -> "ChannelClient":
         try:
-            reader, writer = await asyncio.open_connection(
-                info.host, info.port, limit=LINE_LIMIT
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection(info.host, info.port, limit=LINE_LIMIT),
+                CONNECT_TIMEOUT,
             )
-        except OSError as exc:
-            raise BridgeError(f"KT is not reachable on the channel: {exc}") from exc
+        except (OSError, asyncio.TimeoutError) as exc:
+            reason = str(exc) or f"no answer in {CONNECT_TIMEOUT:g}s"
+            raise BridgeError(f"KT is not reachable on the channel: {reason}") from exc
         writer.write(encode({"auth": info.token, "role": role}))
         await writer.drain()
         try:

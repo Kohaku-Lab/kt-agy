@@ -18,6 +18,7 @@ from typing import Any
 from kt_agy.errors import BridgeError
 
 CHANNEL_ENV = "KT_AGY_CHANNEL"
+CONNECT_TIMEOUT = 10.0
 AUTH_TIMEOUT = 10.0
 LINE_LIMIT = 64 * 1024 * 1024
 

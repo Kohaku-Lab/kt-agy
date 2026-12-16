@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import socket
 import sys
 
 from kt_agy.channel.protocol import ChannelInfo, write_info
@@ -99,7 +100,10 @@ async def test_other_events_pass_the_host_answer_through(tmp_path):
 
 
 async def test_kt_unreachable_falls_back(tmp_path):
-    write_info(tmp_path / "c.json", ChannelInfo("127.0.0.1", 1, "t"))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    write_info(tmp_path / "c.json", ChannelInfo("127.0.0.1", port, "t"))
     deny = await run_hook(
         tmp_path / "c.json", json.dumps(PAYLOAD), "--event", "PreToolUse"
     )
