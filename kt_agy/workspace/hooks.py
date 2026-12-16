@@ -1,5 +1,11 @@
-"""``hooks.json`` whose hooks call back into KT through the hook command."""
+"""``hooks.json`` whose hooks call back into KT through the hook command.
 
+agy runs a hook command with ``sh -c`` on Unix and ``cmd /s /c "<command>"``
+on Windows. cmd.exe cannot start a program from an extended-length path
+(``\\\\?\\C:\\...``), so the interpreter path loses that prefix there.
+"""
+
+import re
 import shlex
 import subprocess
 import sys
@@ -14,11 +20,23 @@ DEFAULT_TIMEOUT = 600
 MATCHER_EVENTS = ("PreToolUse", "PostToolUse")
 LOOP_EVENTS = ("SessionStart", "PreInvocation", "PostInvocation", "Stop")
 
+_EXTENDED_DRIVE = re.compile(r"\\\\\?\\(?=[A-Za-z]:\\)")
+_EXTENDED_UNC = re.compile(r"\\\\\?\\UNC\\", re.IGNORECASE)
 
-def join_command(argv: list[str]) -> str:
-    """One shell command line for the current platform."""
-    if sys.platform == "win32":
-        return subprocess.list2cmdline(argv)
+
+def shell_path(path: str) -> str:
+    r"""``path`` without a ``\\?\`` drive or UNC prefix; other paths unchanged."""
+    if _EXTENDED_UNC.match(path):
+        return "\\\\" + path[len("\\\\?\\UNC\\") :]
+    if _EXTENDED_DRIVE.match(path):
+        return path[len("\\\\?\\") :]
+    return path
+
+
+def join_command(argv: list[str], platform: str = sys.platform) -> str:
+    """One shell command line for ``platform``; on Windows, a path cmd.exe can run."""
+    if platform == "win32":
+        return subprocess.list2cmdline([shell_path(argv[0]), *argv[1:]])
     return shlex.join(argv)
 
 

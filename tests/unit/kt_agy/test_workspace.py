@@ -4,7 +4,9 @@ import json
 import os
 import shlex
 import stat
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 import yaml
@@ -12,7 +14,11 @@ import yaml
 from kt_agy.launch import bootstrap
 from kt_agy.workspace import AgentSpec, AgyHome, render_hooks
 from kt_agy.workspace.agent_file import to_yaml
+from kt_agy.workspace.hooks import join_command, shell_path
 from kt_agy.workspace.hook_host import HookCall, HookDecision
+
+if sys.platform == "win32":
+    import _winapi
 
 
 def split_front(text: str) -> tuple[dict, str]:
@@ -144,6 +150,71 @@ def test_hooks_json(tmp_path):
     assert render_hooks(channel, pre_tool_matcher=None) == {}
     with pytest.raises(ValueError):
         render_hooks(channel, loop_events=("Bogus",))
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("\\\\?\\C:\\a\\python.exe", "C:\\a\\python.exe"),
+        ("\\\\?\\c:\\a b\\python.exe", "c:\\a b\\python.exe"),
+        ("\\\\?\\UNC\\srv\\share\\python.exe", "\\\\srv\\share\\python.exe"),
+        ("\\\\?\\unc\\srv\\share\\python.exe", "\\\\srv\\share\\python.exe"),
+        ("C:\\a\\python.exe", "C:\\a\\python.exe"),
+        ("\\\\?\\Volume{1234}\\python.exe", "\\\\?\\Volume{1234}\\python.exe"),
+        ("\\\\.\\C:\\python.exe", "\\\\.\\C:\\python.exe"),
+        ("\\\\srv\\share\\python.exe", "\\\\srv\\share\\python.exe"),
+        ("/usr/bin/python3", "/usr/bin/python3"),
+    ],
+)
+def test_shell_path(path, expected):
+    assert shell_path(path) == expected
+
+
+def test_join_command_strips_the_extended_prefix_only_on_windows():
+    argv = ["\\\\?\\C:\\KT\\python.exe", "-c", "print(1); x", "\\\\?\\C:\\ch.json"]
+    command = join_command(argv, platform="win32")
+    assert command == 'C:\\KT\\python.exe -c "print(1); x" \\\\?\\C:\\ch.json'
+    assert join_command(["/py", "-c", "print(1)"], platform="linux") == (
+        "/py -c 'print(1)'"
+    )
+    spaced = join_command(["C:\\K T\\python.exe", "-c", "x"], platform="win32")
+    assert spaced == '"C:\\K T\\python.exe" -c x'
+
+
+def run_like_agy(command: str) -> subprocess.CompletedProcess:
+    """``command`` run the way agy runs a hook on Windows."""
+    return subprocess.run(
+        f'cmd /s /c "{command} --help"',
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def spaced_python(tmp_path) -> str:
+    """This interpreter reached through a junction whose name holds a space."""
+    exe = Path(sys.executable)
+    root = exe.parents[1] if (exe.parents[1] / "pyvenv.cfg").exists() else exe.parent
+    link = tmp_path / "python dir"
+    _winapi.CreateJunction(str(root), str(link))
+    return str(link / exe.relative_to(root))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="cmd.exe hook launch")
+def test_hook_command_runs_under_cmd_from_extended_and_spaced_paths(tmp_path):
+    channel = tmp_path / "c.json"
+    extended = "\\\\?\\" + sys.executable
+    unfixed = subprocess.list2cmdline(
+        [extended, "-c", bootstrap("kt_agy.workspace.hook_command")]
+    )
+    assert run_like_agy(unfixed).returncode != 0
+    for python in (extended, spaced_python(tmp_path)):
+        hooks = render_hooks(channel, python=python)
+        command = hooks["kt-agy"]["PreToolUse"][0]["hooks"][0]["command"]
+        assert "\\\\?\\" not in command.split(" -c ")[0]
+        result = run_like_agy(command)
+        assert result.returncode == 0, result.stderr
+        assert "usage: kt-agy-hook" in result.stdout
 
 
 def test_hook_decision_and_call():

@@ -15,7 +15,8 @@ A prompt's first word picks its script:
 - ``stubborn <seconds>``: runs and ignores ``session/cancel``
 - ``crash`` / ``junk`` / ``steer``: process exit, garbage, a short delay
 - ``tool <name> <json>``: calls the KT tool ``mcp_kt_<name>`` through the
-  MCP bridge in ``mcpServers``, after the ``PreToolUse`` hooks and (unless a
+  MCP bridge in ``mcpServers``, after the ``PreToolUse`` hooks (a hook that
+  exits non-zero denies the call) and (unless a
   hook auto-approves) a permission request; a reject ends the turn
 - ``builtin <name> <json>``: a built-in tool call with hooks and permission
 - ``sysprompt``: echoes the system prompt (append text or custom agent body)
@@ -230,6 +231,14 @@ def kt_tools_visible(sid: str) -> bool:
     return agent is None or "mcpServers" in agent[0]
 
 
+def run_hook_command(command: str, stdin: str) -> subprocess.CompletedProcess:
+    """``command`` run as agy runs a hook: ``sh -c`` or ``cmd /s /c "..."``."""
+    shell = f'cmd /s /c "{command}"' if os.name == "nt" else ["sh", "-c", command]
+    return subprocess.run(
+        shell, input=stdin, capture_output=True, text=True, timeout=60
+    )
+
+
 def run_hooks(sid: str, name: str, args: dict, call_id: str) -> dict:
     """The merged ``PreToolUse`` answer of the home's hooks for one call."""
     if not GEMINI_DIR:
@@ -251,15 +260,14 @@ def run_hooks(sid: str, name: str, args: dict, call_id: str) -> dict:
             if matcher and not re.search(matcher, name):
                 continue
             for hook in entry.get("hooks") or []:
-                out = subprocess.run(
-                    hook["command"],
-                    shell=True,
-                    input=json.dumps(payload),
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                )
-                log({"hook": name, "answer": out.stdout})
+                out = run_hook_command(hook["command"], json.dumps(payload))
+                log({"hook": name, "answer": out.stdout, "code": out.returncode})
+                if out.returncode != 0:
+                    return {
+                        "decision": "deny",
+                        "reason": f"JSON hook failed: exit status {out.returncode}, "
+                        f"stderr: {out.stderr.strip()}",
+                    }
                 answer = json.loads(out.stdout or "{}")
                 if answer.get("decision"):
                     result = answer

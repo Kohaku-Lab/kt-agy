@@ -242,7 +242,9 @@ Owner actions (`POST /api/extensions/owner/call`, owner `package:kt-agy`):
   fork, and both continue the same agy session id.
 - The MCP bridge and hook command run with the KT process's Python
   (`sys.executable`); a packaged app whose executable is not a Python
-  interpreter needs that interpreter mode.
+  interpreter needs that interpreter mode. agy runs the hook command through
+  `cmd /s /c` on Windows, so the hook command drops a `\\?\` prefix from that
+  path.
 
 ## Package layout
 
