@@ -1,12 +1,13 @@
 """What the signed-in agy reports in ``session/new`` (no prompt is sent).
 
 One probe opens and closes a session in a KT-owned discovery home and reads
-the model list, agy's current default model and the account tier. Results
-are kept in process for a while, and one ``agy acp`` start answers every
-caller waiting for it.
+the model list (with each model's own thought levels), agy's current default
+model and the account tier. Results are kept in process for a while, and one
+``agy acp`` start answers every caller waiting for it.
 """
 
 import asyncio
+import copy
 import tempfile
 import time
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.acp.client import AcpClient
 from kt_agy.acp.process import AgyLaunch, find_agy
+from kt_agy.acp.session import AcpSession
+from kt_agy.errors import AcpRpcError
 from kt_agy.workspace.layout import AgyHome
 
 logger = get_logger(__name__)
@@ -50,25 +53,55 @@ def _values(option: dict[str, Any] | None) -> tuple[str, ...]:
     )
 
 
-def models_from_options(options: list[dict[str, Any]]) -> list[AgyModel]:
+def models_from_options(
+    options: list[dict[str, Any]],
+    thought_by_model: dict[str, dict[str, Any] | None] | None = None,
+) -> list[AgyModel]:
     """The ``model`` select of ``configOptions``, with the thought levels and modes.
 
-    agy reports one ``thought_level`` select (for its current model), so every
-    model gets that list; its current value is the default level.
+    ``thought_by_model`` maps a model id to its own ``thought_level`` select
+    (``None``: the model offers none). A model it does not name gets the
+    ``thought_level`` select of ``options``; the select's current value is the
+    default level.
     """
     by_id = {str(o.get("id")): o for o in options if isinstance(o, dict)}
-    thought = by_id.get("thought_level") or {}
-    levels = _values(thought)
-    current = thought.get("currentValue")
-    default = str(current) if current is not None and str(current) in levels else None
+    shared = by_id.get("thought_level")
     modes = _values(by_id.get("mode"))
     models = []
     for entry in (by_id.get("model") or {}).get("options") or []:
         if isinstance(entry, dict) and entry.get("value"):
             value = str(entry["value"])
             name = str(entry.get("name") or value)
+            thought = (thought_by_model or {}).get(value, shared)
+            levels, default = _levels(thought)
             models.append(AgyModel(value, name, levels, default, modes))
     return models
+
+
+def _levels(thought: dict[str, Any] | None) -> tuple[tuple[str, ...], str | None]:
+    levels = _values(thought)
+    current = (thought or {}).get("currentValue")
+    default = str(current) if current is not None and str(current) in levels else None
+    return levels, default
+
+
+async def probe_thought_levels(session: AcpSession) -> dict[str, dict[str, Any] | None]:
+    """Each model's ``thought_level`` select, read by switching ``session`` to it.
+
+    agy reports the select of the session's current model only. A model agy
+    refuses to switch to is left out.
+    """
+    found: dict[str, dict[str, Any] | None] = {}
+    for model in _values(session.option("model")):
+        try:
+            await session.set_config_option("model", model)
+        except AcpRpcError as exc:
+            logger.warning(
+                "agy refused a model during discovery", model=model, error=str(exc)
+            )
+            continue
+        found[model] = copy.deepcopy(session.option("thought_level"))
+    return found
 
 
 def tier_name(meta: dict[str, Any]) -> str | None:
@@ -111,8 +144,10 @@ async def probe_agy(binary: str | None = None) -> AgyProbe:
             await client.start()
             session = await client.new_session(Path(cwd))
             model = session.option_value("model")
+            options = copy.deepcopy(session.config_options)
+            thought = await probe_thought_levels(session)
             probe = AgyProbe(
-                models=tuple(models_from_options(session.config_options)),
+                models=tuple(models_from_options(options, thought)),
                 default_model=str(model) if model else None,
                 tier=tier_name(session.meta),
             )

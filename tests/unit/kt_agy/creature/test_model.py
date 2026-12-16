@@ -5,7 +5,9 @@ import asyncio
 import pytest
 
 from kt_agy.creature.defaults import save_defaults
+from kt_agy.creature.model import _restore
 from kt_agy.creature.options import AgyOptionError
+from kt_agy.errors import AcpRpcError
 
 from agy_helpers import argv_lines, build_agy, plain_model, sent, until
 
@@ -42,9 +44,121 @@ async def test_an_explicit_value_agy_does_not_offer_fails_the_turn(agy, tmp_path
     async with creature:
         result = await creature.run("echo hi", raise_on_error=False)
         assert result.status == "error"
-        assert "no thought_level 'medium'" in result.error
+        assert "no thought_level 'medium' for gemini-4-hydrogen" in result.error
         assert sent(agy, "session/prompt") == []
-        assert ("model", "gemini-4-hydrogen") not in applied(agy)
+        assert applied(agy) == [
+            ("model", "gemini-4-hydrogen"),
+            ("model", "gemini-4-neon"),
+        ]
+
+
+async def test_thought_level_is_checked_against_the_switched_model(agy, tmp_path):
+    claude = plain_model("claude-opus-5-5")
+    creature, _ = build_agy(
+        tmp_path, llm_profile=claude, extra_body={"thought_level": "medium"}
+    )
+    async with creature:
+        result = await creature.run("echo hi")
+        assert result.status == "ok"
+        assert applied(agy) == [("model", "claude-opus-5-5")]
+        state = creature.harness_state()
+        assert (state["model"], state["thought_level"]) == (
+            "claude-opus-5-5",
+            "medium",
+        )
+        await creature.set_model(
+            "claude-opus-5-5", {"extra_body": {"thought_level": "low"}}
+        )
+        assert applied(agy)[-1] == ("thought_level", "low")
+
+
+async def test_a_level_the_new_model_lacks_fails_and_restores(agy, tmp_path):
+    claude = plain_model("claude-opus-5-5")
+    creature, _ = build_agy(
+        tmp_path, llm_profile=claude, extra_body={"thought_level": "xhigh"}
+    )
+    async with creature:
+        result = await creature.run("echo hi", raise_on_error=False)
+        assert result.status == "error"
+        assert "no thought_level 'xhigh' for claude-opus-5-5" in result.error
+        assert "['low', 'medium', 'high']" in result.error
+        assert sent(agy, "session/prompt") == []
+        assert applied(agy) == [
+            ("model", "claude-opus-5-5"),
+            ("model", "gemini-4-neon"),
+        ]
+        assert creature._agy_session.option_value("model") == "gemini-4-neon"
+
+
+async def test_set_model_to_a_model_without_the_level_keeps_the_old_model(
+    agy, tmp_path
+):
+    creature, _ = build_agy(
+        tmp_path, extra_body={"thought_level": "low", "mode": "plan"}
+    )
+    async with creature:
+        await creature.run("echo one")
+        before = creature._agy_options
+        creature.llm.model = "claude-opus-5-5"
+        with pytest.raises(AgyOptionError, match="for claude-opus-5-5"):
+            await creature.set_model(
+                "claude-opus-5-5",
+                {"extra_body": {"thought_level": "xhigh", "mode": "plan"}},
+            )
+        assert creature._agy_options is before
+        session = creature._agy_session
+        assert session.option_value("model") == "gemini-4-hydrogen"
+        assert session.option_value("thought_level") == "low"
+        assert session.option_value("mode") == "plan"
+        assert applied(agy)[-3:] == [
+            ("model", "claude-opus-5-5"),
+            ("model", "gemini-4-hydrogen"),
+            ("thought_level", "low"),
+        ]
+
+
+async def test_soft_values_the_model_lacks_are_skipped(agy, tmp_path):
+    claude = plain_model("claude-opus-5-5")
+    creature, _ = build_agy(tmp_path, llm_profile=claude, reasoning_effort="xhigh")
+    async with creature:
+        result = await creature.run("echo hi")
+        assert result.status == "ok"
+        assert applied(agy) == [("model", "claude-opus-5-5")]
+        assert creature.harness_state()["thought_level"] == "medium"
+    plain = plain_model("gemini-pro-orchestrator")
+    bare, _ = build_agy(
+        tmp_path, llm_profile=plain, extra_body={"thought_level": "high"}
+    )
+    async with bare:
+        result = await bare.run("echo hi")
+        assert result.status == "ok"
+        assert applied(agy)[-1] == ("model", "gemini-pro-orchestrator")
+        assert bare._agy_session.option("thought_level") is None
+
+
+class RefusingSession:
+    """Records ``set_config_option`` calls and refuses the ``model`` ones."""
+
+    def __init__(self, values):
+        self.values = values
+        self.calls = []
+
+    def option_value(self, config_id):
+        return self.values.get(config_id)
+
+    async def set_config_option(self, config_id, value):
+        self.calls.append((config_id, value))
+        if config_id == "model":
+            raise AcpRpcError(-32602, "busy")
+        self.values[config_id] = value
+
+
+async def test_restore_goes_in_order_and_survives_refusals():
+    session = RefusingSession({"model": "b", "thought_level": "high", "mode": "x"})
+    snapshot = [("model", "a"), ("thought_level", "low"), ("mode", "x")]
+    await _restore(session, snapshot + [("other", None)])
+    assert session.calls == [("model", "a"), ("thought_level", "low")]
+    assert session.values["thought_level"] == "low"
 
 
 async def test_switch_model_within_agy(agy, tmp_path):

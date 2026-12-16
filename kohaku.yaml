@@ -32,7 +32,8 @@ llm_backends:
 
 llm_presets:
   # thought_level / mode / sandbox are model variants (picker chips); the
-  # base extra_body is each group's default. Discovery suggests the same
+  # base extra_body is each group's default. thought_level lists what agy
+  # offers for that model. Discovery suggests the same
   # groups built from what your agy reports (kt_agy.variants).
   - name: gemini-4-hydrogen
     provider: agy
@@ -48,12 +49,12 @@ llm_presets:
         medium: {extra_body.thought_level: medium}
         high: {extra_body.thought_level: high}
         xhigh: {extra_body.thought_level: xhigh}
-      mode:
+      mode: &agy_modes
         default: {extra_body.mode: default}
         accept-edits: {extra_body.mode: accept-edits}
         auto: {extra_body.mode: auto}
         plan: {extra_body.mode: plan}
-      sandbox:
+      sandbox: &agy_sandbox
         "off": {extra_body.sandbox: false}
         "on": {extra_body.sandbox: true}
   - name: gemini-4-neon
@@ -67,7 +68,13 @@ llm_presets:
     model: gemini-4-carbon
     max_context: 1048576
     extra_body: *agy_defaults
-    variation_groups: *agy_variants
+    variation_groups:
+      thought_level:
+        low: {extra_body.thought_level: low}
+        medium: {extra_body.thought_level: medium}
+        high: {extra_body.thought_level: high}
+      mode: *agy_modes
+      sandbox: *agy_sandbox
 
 ui:
   sdk: ">=1.1,<2"

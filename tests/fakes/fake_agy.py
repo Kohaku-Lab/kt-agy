@@ -34,8 +34,10 @@ Behaviour mirrors agy 1.5.20: a prompt during a running turn steers it (the
 earlier request answers ``end_turn`` at once); sessions, their history and
 the session counter persist under ``--gemini-dir`` so ``session/resume``
 works across processes and fails for unknown ids; every open resets
-``model`` / ``thought_level`` / ``mode``; ``thought_level xhigh`` is lowered
-to ``high``; a custom agent whose ``tools`` lists an ``mcp_`` name fails
+``model`` / ``thought_level`` / ``mode``; each model has its own
+``thought_level`` select (none for the orchestrator), a model switch resets it
+to that model's default, a level the model does not offer is a JSON-RPC
+error, and ``thought_level xhigh`` is lowered to ``high``; a custom agent whose ``tools`` lists an ``mcp_`` name fails
 every prompt with message text.
 """
 
@@ -69,6 +71,31 @@ STATE_FILE = (
 )
 
 
+GEMINI_LEVELS = (("low", "Low"), ("high", "High"), ("xhigh", "Extra"))
+CLAUDE_LEVELS = (("low", "Low"), ("medium", "Medium"), ("high", "High"))
+MODELS = {
+    "gemini-4-neon": ("Gemini 4 Neon", GEMINI_LEVELS, "high"),
+    "gemini-4-hydrogen": ("Gemini 4 Hydrogen", GEMINI_LEVELS, "high"),
+    "claude-opus-5-5": ("Claude Opus 5.5", CLAUDE_LEVELS, "medium"),
+    "gemini-pro-orchestrator": ("Gemini Pro Orchestrator", (), None),
+}
+
+
+def thought_option(model: str) -> dict | None:
+    """The ``thought_level`` select agy reports while ``model`` is current."""
+    _, levels, default = MODELS[model]
+    if not levels:
+        return None
+    return {
+        "id": "thought_level",
+        "name": "Thinking Level",
+        "category": "thought_level",
+        "type": "select",
+        "currentValue": default,
+        "options": [{"value": value, "name": name} for value, name in levels],
+    }
+
+
 def default_options() -> list[dict]:
     return [
         {
@@ -78,22 +105,10 @@ def default_options() -> list[dict]:
             "type": "select",
             "currentValue": "gemini-4-neon",
             "options": [
-                {"value": "gemini-4-neon", "name": "Gemini 4 Neon"},
-                {"value": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen"},
+                {"value": value, "name": spec[0]} for value, spec in MODELS.items()
             ],
         },
-        {
-            "id": "thought_level",
-            "name": "Thinking Level",
-            "category": "thought_level",
-            "type": "select",
-            "currentValue": "high",
-            "options": [
-                {"value": "low", "name": "Low"},
-                {"value": "high", "name": "High"},
-                {"value": "xhigh", "name": "Extra"},
-            ],
-        },
+        thought_option("gemini-4-neon"),
         {
             "id": "mode",
             "name": "Mode",
@@ -108,6 +123,30 @@ def default_options() -> list[dict]:
             ],
         },
     ]
+
+
+def set_option(options: list[dict], config_id: str, value) -> str | None:
+    """Apply one ``session/set_config_option``; the error message when refused."""
+    if config_id == "model":
+        if value not in MODELS:
+            return f'Model "{value}" is not available'
+        rest = [o for o in options if o["id"] not in ("model", "thought_level")]
+        options[0]["currentValue"] = value
+        thought = thought_option(value)
+        options[1:] = ([thought] if thought else []) + rest
+        return None
+    for option in options:
+        if option["id"] != config_id:
+            continue
+        offered = [entry["value"] for entry in option["options"]]
+        if value not in offered:
+            model = options[0]["currentValue"]
+            return f'Thinking level "{value}" is not offered for model "{MODELS[model][0]}"'
+        if config_id == "thought_level" and value == "xhigh":
+            value = "high"
+        option["currentValue"] = value
+        return None
+    return f'Unknown config option "{config_id}"'
 
 
 OPTIONS = default_options()
@@ -721,12 +760,10 @@ def handle(message: dict) -> None:
         case "session/set_config_option":
             sid = params["sessionId"]
             options = sessions.get(sid, {}).get("options") or OPTIONS
-            value = params.get("value")
-            if params.get("configId") == "thought_level" and value == "xhigh":
-                value = "high"
-            for option in options:
-                if option["id"] == params.get("configId"):
-                    option["currentValue"] = value
+            error = set_option(options, params.get("configId"), params.get("value"))
+            if error:
+                reply(msg_id, error={"code": -32602, "message": error})
+                return
             update(
                 sid,
                 {"sessionUpdate": "config_option_update", "configOptions": options},

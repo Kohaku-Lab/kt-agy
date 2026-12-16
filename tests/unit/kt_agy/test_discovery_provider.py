@@ -16,9 +16,10 @@ from kt_agy.discovery import (
     fetch_models,
     models_from_options,
     probe_agy,
+    probe_thought_levels,
     tier_name,
 )
-from kt_agy.errors import AgyVersionError
+from kt_agy.errors import AcpRpcError, AgyVersionError
 from kt_agy.provider import AgyBackend
 from kt_agy.variants import agy_variants
 
@@ -62,6 +63,19 @@ def test_models_from_options():
     unoffered = [dict(AGY_OPTIONS[1], currentValue="max"), AGY_OPTIONS[0]]
     assert models_from_options(unoffered)[0].default_thought_level is None
     assert models_from_options([]) == []
+    claude = {
+        "id": "thought_level",
+        "currentValue": "medium",
+        "options": [{"value": v} for v in ("low", "medium", "high")],
+    }
+    own = models_from_options(
+        AGY_OPTIONS, {"claude-opus-5-5": claude, "gemini-4-hydrogen": None}
+    )
+    assert own[0].thought_levels == ("low", "medium", "high", "xhigh")
+    assert (own[1].thought_levels, own[1].default_thought_level) == ((), None)
+    assert own[2].thought_levels == ("low", "medium", "high")
+    assert own[2].default_thought_level == "medium"
+    assert own[2].modes == ("default", "plan")
 
 
 async def test_fetch_models_opens_and_closes_one_session(
@@ -69,10 +83,22 @@ async def test_fetch_models_opens_and_closes_one_session(
 ):
     monkeypatch.setenv("KT_AGY_BIN", str(fake_agy.binary))
     models = await fetch_models()
-    assert [m.id for m in models] == ["gemini-4-neon", "gemini-4-hydrogen"]
-    assert models[0].thought_levels == ("low", "high", "xhigh")
-    assert models[0].default_thought_level == "high"
-    assert models[0].modes == ("default", "accept-edits", "auto", "plan")
+    by_id = {m.id: m for m in models}
+    assert list(by_id) == [
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "claude-opus-5-5",
+        "gemini-pro-orchestrator",
+    ]
+    assert by_id["gemini-4-neon"].thought_levels == ("low", "high", "xhigh")
+    assert by_id["gemini-4-neon"].default_thought_level == "high"
+    assert by_id["claude-opus-5-5"].thought_levels == ("low", "medium", "high")
+    assert by_id["claude-opus-5-5"].default_thought_level == "medium"
+    assert by_id["gemini-pro-orchestrator"].thought_levels == ()
+    assert by_id["gemini-pro-orchestrator"].default_thought_level is None
+    assert {m.modes for m in models} == {("default", "accept-edits", "auto", "plan")}
+    switched = [p["value"] for p in params(fake_agy, "session/set_config_option")]
+    assert switched == list(by_id)
     assert fake_agy.received("session/prompt") == []
     assert len(fake_agy.received("session/close")) == 1
     launch_home = discovery.discovery_home()
@@ -86,10 +112,40 @@ async def test_probe_reports_default_model_and_tier(fake_agy, monkeypatch):
     probe = await probe_agy()
     assert probe.default_model == "gemini-4-neon"
     assert probe.tier == "Fake Tier"
-    assert len(probe.models) == 2
+    assert len(probe.models) == 4
     assert fake_agy.received("session/prompt") == []
     assert tier_name({}) is None
     assert tier_name({"antigravity": {"tier": {"id": "free"}}}) == "free"
+
+
+def params(fake_agy, method: str) -> list[dict]:
+    return [m["params"] for m in fake_agy.received(method)]
+
+
+class ScriptedSession:
+    """A session whose ``model`` switch refuses ``refused`` and sets levels."""
+
+    def __init__(self, levels: dict[str, dict | None], refused: str):
+        self.levels, self.refused = levels, refused
+        self.current = {"thought_level": None}
+
+    def option(self, config_id):
+        if config_id == "model":
+            return {"options": [{"value": m} for m in [*self.levels, self.refused]]}
+        return self.current[config_id]
+
+    async def set_config_option(self, config_id, value):
+        if value == self.refused:
+            raise AcpRpcError(-32602, f"no {value}")
+        self.current["thought_level"] = self.levels[value]
+
+
+async def test_probe_thought_levels_reads_each_model_and_skips_refusals():
+    levels = {"a": {"options": [{"value": "low"}]}, "b": None}
+    session = ScriptedSession(levels, refused="c")
+    found = await probe_thought_levels(session)
+    assert found == levels
+    assert found["a"] is not levels["a"]
 
 
 def probe(model: str = "m") -> AgyProbe:

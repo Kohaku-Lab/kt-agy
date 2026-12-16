@@ -97,8 +97,14 @@ class TestManifest:
     def test_every_shipped_preset_carries_the_three_groups(self):
         presets = manifest()["llm_presets"]
         assert len(presets) == 3
-        expected = agy_variants(THOUGHT_LEVELS)
+        levels = {
+            "gemini-4-hydrogen": THOUGHT_LEVELS,
+            "gemini-4-neon": THOUGHT_LEVELS,
+            "gemini-4-carbon": ("low", "medium", "high"),
+        }
+        assert {p["name"] for p in presets} == set(levels)
         for preset in presets:
+            expected = agy_variants(levels[preset["name"]])
             assert preset["provider"] == "agy"
             assert set(preset["variation_groups"]) == {
                 "thought_level",

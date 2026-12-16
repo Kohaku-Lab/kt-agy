@@ -27,8 +27,14 @@ async def test_signed_in_agy_with_tier_and_models(fake_agy, monkeypatch):
     assert status["supported"] is True
     assert status["signed_in"] is True and status["tier"] == "Fake Tier"
     assert status["default_model"] == "gemini-4-neon"
-    assert [m["id"] for m in status["models"]] == ["gemini-4-neon", "gemini-4-hydrogen"]
-    assert status["thought_levels"] == ["low", "high", "xhigh"]
+    assert [m["id"] for m in status["models"]] == [
+        "gemini-4-neon",
+        "gemini-4-hydrogen",
+        "claude-opus-5-5",
+        "gemini-pro-orchestrator",
+    ]
+    assert status["models"][2]["thought_levels"] == ["low", "medium", "high"]
+    assert status["thought_levels"] == ["low", "high", "xhigh", "medium"]
     assert status["error"] is None and status["login_command"] == LOGIN_COMMAND
     assert fake_agy.received("session/prompt") == []
     assert len(fake_agy.received("session/new")) == 1

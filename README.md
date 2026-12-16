@@ -72,16 +72,18 @@ KT's model picker, and they work in a selector:
 
 | Group | Options | Preset default | Sets |
 |---|---|---|---|
-| `thought_level` | the levels agy reports (shipped presets: `low` / `medium` / `high` / `xhigh`) | agy's current level, else `high` | `extra_body.thought_level` |
+| `thought_level` | the levels agy reports for that model (shipped presets: `low` / `medium` / `high` / `xhigh`; `gemini-4-carbon` has no `xhigh`) | agy's default level for the model, else `high` | `extra_body.thought_level` |
 | `mode` | `default` / `accept-edits` / `auto` / `plan` (the modes agy reports) | `default` | `extra_body.mode` |
 | `sandbox` | `off` / `on` | `off` | `extra_body.sandbox` |
 
 A preset made from model discovery gets the groups from what your agy
-reports. A variant switch on a running creature applies before its next
+reports for that model (agy's thought levels differ per model: Claude models
+offer `low` / `medium` / `high`, some models offer none). A variant switch on a running creature applies before its next
 turn: thought level and mode change on the open agy session; a sandbox
 change restarts agy when the next turn starts and resumes the same agy
-session (never mid-turn). A level agy does not offer fails that turn with a
-clear error.
+session (never mid-turn). A level agy does not offer for the model fails
+that turn with a clear error, and the agy session keeps its previous model and
+options.
 
 ```yaml
 # a preset of your own, with the same groups
@@ -139,11 +141,12 @@ that model discovery and `kt doctor` use.
 selected variant (strict) → the profile's `reasoning_effort` → the value saved
 with a resumed session → agy's own default. `mode`: `extra_body` or variant
 (strict) → the saved value → agy's own default. A strict value agy does not
-offer fails the turn; the others are skipped.
+offer for the model fails the turn; the others are skipped with a warning.
 
 Model, thought level and mode are applied to every agy session open (agy
-resets them on open). An explicit value agy does not offer fails the turn with
-a clear error. agy may lower a thought level by itself; the applied value is
+resets them on open), model first: each value is checked against what agy
+offers for the model just set. An explicit value agy does not offer fails the
+turn with a clear error and puts the session back as it was. agy may lower a thought level by itself; the applied value is
 read back and logged.
 
 ## What each KT feature maps to
@@ -197,8 +200,8 @@ default; Catalog → Installed has its switch.
   `agy acp --login` in a terminal. Settings rechecks a signed-out result
   when you return to the window or browser tab, or reopen this section.
   You can also press **Refresh** at any time.
-- **Models**: the models agy offers, agy's current default model, and their
-  thought levels.
+- **Models**: the models agy offers, agy's current default model, and each
+  model's own thought levels.
 - **Defaults for agy creatures**: see [Default options](#default-options-settings).
   Under multi-user mode only an admin can save them.
 
