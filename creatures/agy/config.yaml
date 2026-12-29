@@ -2,7 +2,7 @@ name: agy
 version: "1.0"
 
 controller:
-  llm: agy/gemini-4-hydrogen
+  llm: agy/gemini-helium
   extra_body:
     thought_level: low
     mode: default

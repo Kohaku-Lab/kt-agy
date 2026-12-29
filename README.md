@@ -43,7 +43,7 @@ model builds an `AgyCreature` instead of a normal creature.
 # creatures/helper/config.yaml
 name: helper
 controller:
-  llm: agy/gemini-4-hydrogen
+  llm: agy/gemini-helium
   extra_body:            # optional, see "Options"
     thought_level: low
     mode: default
@@ -56,9 +56,10 @@ tools:
     class: SendReport
 ```
 
-The package ships presets `agy/gemini-4-hydrogen`, `agy/gemini-4-neon` and
-`agy/gemini-4-carbon`. Other models your agy offers appear through model
-discovery (the model picker / `kt config`), which reads the list agy reports.
+The package ships presets `agy/gemini-helium`, `agy/gemini-4-neon`,
+`agy/gemini-4-carbon` and `agy/gemini-4-hydrogen`. Other models your agy offers
+appear through model discovery (the model picker / `kt config`), which reads the
+list agy reports.
 A creature can switch to another agy model at runtime (`/model`).
 
 The `agy` backend declares `exclusive_models: true` and

@@ -96,13 +96,14 @@ class TestManifest:
 
     def test_every_shipped_preset_carries_the_three_groups(self):
         presets = manifest()["llm_presets"]
-        assert len(presets) == 3
+        assert len(presets) == 4
         levels = {
-            "gemini-4-hydrogen": THOUGHT_LEVELS,
+            "gemini-helium": THOUGHT_LEVELS,
             "gemini-4-neon": THOUGHT_LEVELS,
             "gemini-4-carbon": ("low", "medium", "high"),
+            "gemini-4-hydrogen": THOUGHT_LEVELS,
         }
-        assert {p["name"] for p in presets} == set(levels)
+        assert [p["name"] for p in presets] == list(levels)
         for preset in presets:
             expected = agy_variants(levels[preset["name"]])
             assert preset["provider"] == "agy"
@@ -115,8 +116,20 @@ class TestManifest:
             assert preset["extra_body"] == expected["extra_body"]
             check_variation_groups(preset["variation_groups"])
 
+    def test_shipped_creature_uses_gemini_helium(self, kt_agy_installed):
+        creature_config = yaml.safe_load(
+            (MANIFEST.parent / "creatures" / "agy" / "config.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        llm = creature_config["controller"]["llm"]
+        assert llm == "agy/gemini-helium"
+        resolved = resolve_controller_llm({}, llm=llm)
+        assert resolved.model == "gemini-helium"
+
     @pytest.mark.parametrize(
-        "name", ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"]
+        "name",
+        ["gemini-helium", "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"],
     )
     def test_kt_resolves_a_variant_selector(self, kt_agy_installed, name):
         base = resolve_controller_llm({}, llm=f"agy/{name}")

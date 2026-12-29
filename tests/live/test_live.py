@@ -1,7 +1,7 @@
 """Contract tests against the real, signed-in ``agy`` (probes a-k, journey l).
 
 Opt in with ``KT_AGY_LIVE=1``. They send a few short prompts with
-``gemini-4-hydrogen`` at thought level ``low`` and are the alarm for agy
+``gemini-helium`` at thought level ``low`` and are the alarm for agy
 behaviour changes kt-agy relies on. Each test uses its own KT-owned agy home
 (``--gemini-dir``), so nothing is written to ``~/.gemini``. Journey ``l``
 runs a real ``AgyCreature`` inside a KT ``Terrarium``.
@@ -44,7 +44,7 @@ pytestmark = [
     ),
 ]
 
-MODEL = os.environ.get("KT_AGY_LIVE_MODEL", "gemini-4-hydrogen")
+MODEL = os.environ.get("KT_AGY_LIVE_MODEL", "gemini-helium")
 EMPTY = {"type": "object", "properties": {}}
 CITY = {"type": "object", "properties": {"city": {"type": "string"}}}
 

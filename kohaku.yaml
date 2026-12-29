@@ -12,7 +12,7 @@ python_dependencies:
 creatures:
   - name: agy
     path: creatures/agy
-    description: "A general assistant run by your own agy (gemini-4-hydrogen), with a few KT tools"
+    description: "A general assistant run by your own agy (gemini-helium), with a few KT tools"
 
 llm_backends:
   - name: agy
@@ -34,9 +34,9 @@ llm_presets:
   # base extra_body is each group's default. thought_level lists what agy
   # offers for that model. Discovery suggests the same
   # groups built from what your agy reports (kt_agy.variants).
-  - name: gemini-4-hydrogen
+  - name: gemini-helium
     provider: agy
-    model: gemini-4-hydrogen
+    model: gemini-helium
     max_context: 1048576
     extra_body: &agy_defaults
       thought_level: high
@@ -74,6 +74,12 @@ llm_presets:
         high: {extra_body.thought_level: high}
       mode: *agy_modes
       sandbox: *agy_sandbox
+  - name: gemini-4-hydrogen
+    provider: agy
+    model: gemini-4-hydrogen
+    max_context: 1048576
+    extra_body: *agy_defaults
+    variation_groups: *agy_variants
 
 ui:
   sdk: ">=1.1,<2"
