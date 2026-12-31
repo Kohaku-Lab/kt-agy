@@ -1,6 +1,6 @@
 // kt-agy dashboard UI. Plain ESM: the dashboard supplies `vue` and the SDK.
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
-import { ElInput, ElOption, ElSelect, ElTag } from "element-plus"
+import { ElInput, ElOption, ElPopover, ElSelect, ElTag } from "element-plus"
 import {
   ActionButton,
   SettingsGroup,
@@ -9,11 +9,15 @@ import {
   defineExtension,
   notify,
   openChat,
+  useCreature,
   useExtension,
   useOwner,
+  useSession,
+  useWorkContext,
 } from "@kohakuterrarium/ui-sdk"
 
 export const POLL_MS = 5000
+export const QUOTA_POLL_MS = 60000
 
 /** Bytes as a short human size. */
 export function formatBytes(bytes) {
@@ -39,12 +43,107 @@ export function contextText(usage) {
   return `${used.toLocaleString("en-US")} / ${size.toLocaleString("en-US")} (${pct}%)`
 }
 
+/** Short per-turn token breakdown from a creature usage dict, or "". */
+export function tokensText(usage, t = (k, p) => `${k}:${JSON.stringify(p)}`) {
+  if (!usage || (usage.prompt_tokens == null && usage.completion_tokens == null)) return ""
+  const fmt = (n) => Number(n || 0).toLocaleString("en-US")
+  const parts = [
+    t("tokensInOut", {
+      prompt: fmt(usage.prompt_tokens),
+      completion: fmt(usage.completion_tokens),
+    }),
+  ]
+  if (usage.cached_tokens) parts.push(t("tokensCached", { cached: fmt(usage.cached_tokens) }))
+  if (usage.reasoning_tokens)
+    parts.push(t("tokensReasoning", { reasoning: fmt(usage.reasoning_tokens) }))
+  return parts.join(" · ")
+}
+
 /** Local date and time of a unix timestamp (seconds). */
 export function formatTime(ts) {
   if (!ts) return ""
   const d = new Date(ts * 1000)
   const pad = (n) => String(n).padStart(2, "0")
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+/** Remaining integer percentage (0..100) of a quota bucket, or null when not percentage-based. */
+export function bucketPercent(bucket) {
+  if (!bucket || bucket.disabled || typeof bucket.remaining_fraction !== "number") return null
+  if (!Number.isFinite(bucket.remaining_fraction)) return null
+  const clamped = Math.max(0, Math.min(1, bucket.remaining_fraction))
+  return Math.round(clamped * 100)
+}
+
+/** Visual tone ("ok" | "warn" | "error" | "muted") of a quota bucket. */
+export function bucketTone(bucket) {
+  if (!bucket || bucket.disabled) return "muted"
+  const pct = bucketPercent(bucket)
+  if (pct != null) {
+    if (pct <= 0) return "error"
+    if (pct <= 20) return "warn"
+    return "ok"
+  }
+  if (typeof bucket.remaining_amount === "number" && Number.isFinite(bucket.remaining_amount)) {
+    return bucket.remaining_amount <= 0 ? "error" : "ok"
+  }
+  return "muted"
+}
+
+/** Compact countdown ("2d 13h", "3h 15m", "12m", "<1m") from milliseconds. */
+export function formatCountdown(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return ""
+  const totalMinutes = Math.floor(ms / 60000)
+  if (totalMinutes < 1) return "<1m"
+  const days = Math.floor(totalMinutes / 1440)
+  const hours = Math.floor((totalMinutes % 1440) / 60)
+  const minutes = totalMinutes % 60
+  if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`
+  if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`
+  return `${minutes}m`
+}
+
+/** Reset countdown and local timestamp of an ISO reset_time string, or "". */
+export function formatResetTime(resetTime, t, nowMs = Date.now()) {
+  if (!resetTime) return ""
+  const parsed = Date.parse(resetTime)
+  if (!Number.isFinite(parsed)) return String(resetTime)
+  const local = formatTime(parsed / 1000)
+  const countdown = formatCountdown(parsed - nowMs)
+  return countdown
+    ? t("quotaResetIn", { countdown, time: local })
+    : t("quotaResetAt", { time: local })
+}
+
+const TONE_RANK = { muted: 0, ok: 1, warn: 2, error: 3 }
+
+/** Pick the quota group matching `model` (if any) and summarize its active buckets for the session bar. */
+export function quotaSummary(quota, model = "") {
+  const groups = quota?.groups
+  if (!Array.isArray(groups) || !groups.length) return null
+  const clean = String(model || "")
+    .replace(/^agy\//i, "")
+    .toLowerCase()
+  let chosen = null
+  if (clean.includes("claude") || clean.includes("gpt")) {
+    chosen = groups.find((g) => /claude|gpt/i.test(g.name))
+  } else if (clean) {
+    chosen = groups.find((g) => /gemini/i.test(g.name))
+  }
+  const group = chosen || groups[0]
+  const active = (group.buckets || []).filter((b) => !b.disabled)
+  const buckets = active.length ? active : group.buckets || []
+  const labels = []
+  let tone = "muted"
+  for (const bucket of buckets) {
+    const pct = bucketPercent(bucket)
+    if (pct != null) labels.push(`${pct}%`)
+    else if (typeof bucket.remaining_amount === "number") labels.push(`${bucket.remaining_amount}`)
+    const nextTone = bucketTone(bucket)
+    if (TONE_RANK[nextTone] > TONE_RANK[tone]) tone = nextTone
+  }
+  if (!labels.length) return { group: group.name, text: "—", tone }
+  return { group: group.name, text: labels.join(" · "), tone }
 }
 
 /** The message of an axios / owner error. */
@@ -85,7 +184,72 @@ export function activityTone(activity) {
   return "primary"
 }
 
-const CONTROLS = { ActionButton, ElInput, ElOption, ElSelect, ElTag, SettingsGroup, SettingsRow }
+export const QuotaGroups = {
+  name: "AgyQuotaGroups",
+  components: { ElTag },
+  props: {
+    quota: { type: Object, default: null },
+    compact: { type: Boolean, default: false },
+  },
+  setup() {
+    const kt = useExtension()
+    function bucketLabel(bucket) {
+      if (bucket.disabled) return kt.t("quotaDisabled")
+      const pct = bucketPercent(bucket)
+      if (pct != null) return kt.t("quotaRemaining", { pct })
+      if (typeof bucket.remaining_amount === "number")
+        return kt.t("quotaAmountRemaining", {
+          amount: bucket.remaining_amount.toLocaleString("en-US"),
+        })
+      return kt.t("quotaUnavailable")
+    }
+    function usedLabel(bucket) {
+      const pct = bucketPercent(bucket)
+      return pct == null ? "" : kt.t("quotaUsed", { pct: Math.max(0, 100 - pct) })
+    }
+    function resetLabel(bucket) {
+      return formatResetTime(bucket.reset_time, (k, p) => kt.t(k, p))
+    }
+    return { kt, bucketPercent, bucketTone, bucketLabel, usedLabel, resetLabel }
+  },
+  template: `
+    <div class="agy-quota-groups" :class="{ 'agy-quota-groups--compact': compact }" data-test="quota-groups">
+      <div v-for="group in quota?.groups || []" :key="group.name" class="agy-quota-group" data-test="quota-group-row">
+        <div class="agy-quota-group-head">
+          <span class="agy-quota-group-name" data-test="quota-group-name">{{ group.name }}</span>
+          <p v-if="group.description && !compact" class="kt-text-caption agy-hint">{{ group.description }}</p>
+        </div>
+        <div class="agy-quota-buckets">
+          <div v-for="bucket in group.buckets || []" :key="bucket.id" class="agy-quota-bucket" data-test="quota-bucket">
+            <div class="agy-quota-bucket-top">
+              <span class="agy-quota-bucket-name" data-test="bucket-name">{{ bucket.name }}</span>
+              <ElTag v-if="bucket.disabled" size="small" effect="plain" type="info" data-test="bucket-disabled">{{ kt.t("quotaDisabled") }}</ElTag>
+              <span v-else class="agy-quota-bucket-value" :data-tone="bucketTone(bucket)" data-test="bucket-value">
+                {{ bucketLabel(bucket) }}<span v-if="usedLabel(bucket)" class="agy-quota-used">({{ usedLabel(bucket) }})</span>
+              </span>
+            </div>
+            <div v-if="bucketPercent(bucket) != null" class="agy-quota-track" data-test="bucket-bar">
+              <div class="agy-quota-fill" :data-tone="bucketTone(bucket)" :style="{ width: bucketPercent(bucket) + '%' }" />
+            </div>
+            <p v-if="resetLabel(bucket)" class="kt-text-caption agy-hint" data-test="bucket-reset">{{ resetLabel(bucket) }}</p>
+            <p v-else-if="bucket.description && (bucket.disabled || !compact)" class="kt-text-caption agy-hint" data-test="bucket-note">{{ bucket.description }}</p>
+          </div>
+        </div>
+      </div>
+    </div>`,
+}
+
+const CONTROLS = {
+  ActionButton,
+  ElInput,
+  ElOption,
+  ElPopover,
+  ElSelect,
+  ElTag,
+  QuotaGroups,
+  SettingsGroup,
+  SettingsRow,
+}
 
 export const SettingsSection = {
   name: "AgySettings",
@@ -97,8 +261,10 @@ export const SettingsSection = {
     const state = computed(() => owner.state.value || {})
     const status = computed(() => state.value.status || null)
     const checking = computed(() => !!state.value.checking || !status.value)
+    const checkingQuota = computed(() => !!state.value.checking_quota || checking.value)
     const promptModes = computed(() => state.value.choices?.prompt_mode || [])
     const models = computed(() => status.value?.models || [])
+    const quota = computed(() => status.value?.quota || null)
     const form = reactive(formFromDefaults({}))
     const saved = ref(JSON.stringify(formFromDefaults({})))
     const dirty = computed(() => JSON.stringify({ ...form }) !== saved.value)
@@ -161,6 +327,17 @@ export const SettingsSection = {
       }
     }
 
+    async function refreshQuota() {
+      busy.value = "quota"
+      try {
+        await owner.call("refresh_quota")
+      } catch (error) {
+        notify(errorMessage(error), "error")
+      } finally {
+        busy.value = ""
+      }
+    }
+
     // CLI login happens outside KT. Reuse the manual probe only when the
     // user returns to a signed-out view, never on a background timer.
     function recheckSignIn() {
@@ -215,8 +392,10 @@ export const SettingsSection = {
       state,
       status,
       checking,
+      checkingQuota,
       promptModes,
       models,
+      quota,
       form,
       dirty,
       binary,
@@ -224,6 +403,7 @@ export const SettingsSection = {
       signin,
       modelHint,
       refresh,
+      refreshQuota,
       save,
       revert,
       openDashboard: () => kt.openTab("creatures"),
@@ -242,6 +422,18 @@ export const SettingsSection = {
             <p v-if="signin.login" class="kt-text-caption agy-hint" data-test="login-hint">{{ kt.t("loginHint") }} <code>{{ status?.login_command || "agy acp --login" }}</code></p>
           </template>
         </SettingsRow>
+      </SettingsGroup>
+
+      <SettingsGroup :title="kt.t('quotaTitle')" :description="kt.t('quotaHint')" data-test="quota-section">
+        <template #action>
+          <div class="agy-group-actions">
+            <ElTag v-if="quota?.remaining_credits != null" size="small" effect="plain" data-test="quota-credits">{{ kt.t("quotaCredits", { credits: quota.remaining_credits }) }}</ElTag>
+            <ActionButton size="sm" icon="i-carbon-renew" data-test="refresh-quota" :disabled="!!busy || checkingQuota" @click="refreshQuota">{{ checkingQuota ? kt.t("checking") : kt.t("refresh") }}</ActionButton>
+          </div>
+        </template>
+        <QuotaGroups v-if="quota?.groups?.length" :quota="quota" />
+        <p v-else-if="quota?.error" class="kt-text-body agy-empty" data-test="quota-error">{{ quota.error }}</p>
+        <p v-else class="kt-text-body agy-empty" data-test="no-quota">{{ checkingQuota ? kt.t("checking") : kt.t("noQuota") }}</p>
       </SettingsGroup>
 
       <SettingsGroup :title="kt.t('modelsTitle')" :description="kt.t('modelsHint')">
@@ -303,6 +495,8 @@ export const CreaturesTab = {
     const kt = useExtension()
     const creatures = ref([])
     const creaturesError = ref("")
+    const quota = ref(null)
+    const quotaError = ref("")
     const homes = ref([])
     const homesError = ref("")
     const loaded = ref(false)
@@ -319,6 +513,24 @@ export const CreaturesTab = {
       }
     }
 
+    async function loadQuota(force = false) {
+      try {
+        const response = await kt.api.get(
+          "quota",
+          force ? { params: { refresh: true } } : undefined,
+        )
+        quota.value = response.data || null
+        quotaError.value = ""
+      } catch (error) {
+        if (error?.response?.status === 404) {
+          quota.value = null
+          quotaError.value = ""
+          return
+        }
+        quotaError.value = errorMessage(error)
+      }
+    }
+
     async function loadHomes() {
       try {
         const response = await kt.api.get("homes")
@@ -331,12 +543,21 @@ export const CreaturesTab = {
       }
     }
 
-    async function refresh() {
+    async function refresh(forceQuota = false) {
       busy.value = "refresh"
       try {
-        await Promise.all([loadCreatures(), loadHomes()])
+        await Promise.all([loadCreatures(), loadQuota(forceQuota), loadHomes()])
       } finally {
         loaded.value = true
+        busy.value = ""
+      }
+    }
+
+    async function refreshQuota() {
+      busy.value = "quota"
+      try {
+        await loadQuota(true)
+      } finally {
         busy.value = ""
       }
     }
@@ -366,9 +587,10 @@ export const CreaturesTab = {
 
     const totalSize = computed(() => homes.value.reduce((sum, h) => sum + (h.size || 0), 0))
     const orphaned = computed(() => homes.value.filter((h) => h.session === "missing" && !h.in_use))
+    const rowTokens = (usage) => tokensText(usage, (k, p) => kt.t(k, p))
 
     onMounted(() => {
-      refresh()
+      refresh(false)
       timer = setInterval(loadCreatures, POLL_MS)
     })
     onBeforeUnmount(() => clearInterval(timer))
@@ -377,17 +599,21 @@ export const CreaturesTab = {
       kt,
       creatures,
       creaturesError,
+      quota,
+      quotaError,
       homes,
       homesError,
       loaded,
       busy,
       totalSize,
       orphaned,
-      refresh,
+      refresh: () => refresh(true),
+      refreshQuota,
       open,
       remove,
       activityTone,
       contextText,
+      rowTokens,
       formatBytes,
       formatTime,
     }
@@ -402,6 +628,19 @@ export const CreaturesTab = {
         <ActionButton size="sm" icon="i-carbon-renew" data-test="refresh" :disabled="!!busy" @click="refresh">{{ kt.t("refresh") }}</ActionButton>
       </header>
 
+      <SettingsGroup v-if="quota || quotaError" :title="kt.t('quotaTitle')" :description="quota?.description || kt.t('quotaHint')" data-test="quota-section">
+        <template #action>
+          <div class="agy-group-actions">
+            <ElTag v-if="quota?.remaining_credits != null" size="small" effect="plain" data-test="quota-credits">{{ kt.t("quotaCredits", { credits: quota.remaining_credits }) }}</ElTag>
+            <ActionButton size="sm" icon="i-carbon-renew" data-test="refresh-quota" :disabled="!!busy" @click="refreshQuota">{{ kt.t("refresh") }}</ActionButton>
+          </div>
+        </template>
+        <p v-if="quotaError" class="kt-text-body agy-empty agy-error" data-test="quota-error">{{ quotaError }}</p>
+        <QuotaGroups v-else-if="quota?.groups?.length" :quota="quota" />
+        <p v-else-if="quota?.error" class="kt-text-body agy-empty" data-test="quota-error">{{ quota.error }}</p>
+        <p v-else class="kt-text-body agy-empty" data-test="no-quota">{{ kt.t("noQuota") }}</p>
+      </SettingsGroup>
+
       <SettingsGroup :title="kt.t('runningTitle')">
         <p v-if="creaturesError" class="kt-text-body agy-empty agy-error" data-test="creatures-error">{{ creaturesError }}</p>
         <p v-else-if="loaded && !creatures.length" class="kt-text-body agy-empty" data-test="no-creatures">{{ kt.t("noCreatures") }}</p>
@@ -410,6 +649,7 @@ export const CreaturesTab = {
             <p class="kt-text-caption agy-hint">{{ kt.t("agySession") }}: <code data-test="agy-session">{{ row.agy_session_id || kt.t("notOpened") }}</code></p>
             <p class="kt-text-caption agy-hint">{{ kt.t("model") }}: <span data-test="model">{{ row.model || "-" }} · {{ row.thought_level || kt.t("agyDefault") }} · {{ row.mode || kt.t("agyDefault") }}</span></p>
             <p class="kt-text-caption agy-hint">{{ kt.t("context") }}: <span data-test="context">{{ contextText(row.usage) || kt.t("noUsage") }}</span></p>
+            <p v-if="rowTokens(row.usage)" class="kt-text-caption agy-hint">{{ kt.t("tokens") }}: <span data-test="tokens">{{ rowTokens(row.usage) }}</span></p>
           </template>
           <ElTag size="small" effect="plain" :type="activityTone(row.activity)" data-test="activity">{{ kt.t("activity." + row.activity) }}</ElTag>
           <ActionButton size="sm" icon="i-carbon-chat" data-test="open" @click="open(row)">{{ kt.t("openSession") }}</ActionButton>
@@ -436,7 +676,166 @@ export const CreaturesTab = {
     </div>`,
 }
 
+export const QuotaStatusItem = {
+  name: "AgyQuotaStatusItem",
+  components: { ActionButton, ElPopover, QuotaGroups },
+  setup() {
+    const kt = useExtension()
+    const session = useSession()
+    const creature = useCreature()
+    const work = useWorkContext()
+    const rows = ref([])
+    const quota = ref(null)
+    const quotaError = ref("")
+    const busy = ref(false)
+    let timer = null
+
+    const sessionCreatures = computed(() => {
+      const sid = session.value?.id
+      if (!sid) return rows.value
+      return rows.value.filter((row) => row.graph_id === sid)
+    })
+
+    const focusedRow = computed(() => {
+      const target = creature.value?.name
+      if (target) {
+        return (
+          sessionCreatures.value.find((row) => row.name === target || row.creature_id === target) ||
+          (target === "root" ? sessionCreatures.value[0] || null : null)
+        )
+      }
+      return sessionCreatures.value[0] || null
+    })
+
+    const creatureIsAgy = computed(() =>
+      String(creature.value?.model || "")
+        .toLowerCase()
+        .startsWith("agy/"),
+    )
+
+    const hasAgy = computed(() => Boolean(sessionCreatures.value.length || creatureIsAgy.value))
+
+    const activeModel = computed(() =>
+      creatureIsAgy.value
+        ? creature.value.model
+        : focusedRow.value?.model ||
+          sessionCreatures.value[0]?.model ||
+          creature.value?.model ||
+          "",
+    )
+    const summary = computed(() => quotaSummary(quota.value, activeModel.value))
+    const focusedContext = computed(() => contextText(focusedRow.value?.usage))
+    const focusedTokens = computed(() => tokensText(focusedRow.value?.usage, (k, p) => kt.t(k, p)))
+
+    async function loadCreatures() {
+      try {
+        const response = await kt.api.get("creatures")
+        rows.value = response.data?.creatures || []
+      } catch {
+        rows.value = []
+      }
+    }
+
+    async function loadQuota(force = false) {
+      if (!hasAgy.value) return
+      busy.value = true
+      try {
+        const response = await kt.api.get(
+          "quota",
+          force ? { params: { refresh: true } } : undefined,
+        )
+        quota.value = response.data || null
+        quotaError.value = ""
+      } catch (error) {
+        quotaError.value = errorMessage(error)
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function refresh(force = false) {
+      await loadCreatures()
+      if (hasAgy.value) await loadQuota(force)
+    }
+
+    watch(hasAgy, (present) => {
+      if (present && !quota.value && !busy.value) loadQuota(false)
+    })
+
+    watch(
+      () => session.value?.id,
+      () => {
+        refresh(false)
+      },
+    )
+
+    let completedBaseline = null
+    watch(
+      () => work.value?.completed,
+      (completed) => {
+        if (completed == null) {
+          completedBaseline = null
+          return
+        }
+        if (completedBaseline != null && completed > completedBaseline && hasAgy.value) {
+          refresh(true)
+        }
+        completedBaseline = completed
+      },
+      { immediate: true },
+    )
+
+    onMounted(() => {
+      refresh(false)
+      timer = setInterval(() => refresh(false), QUOTA_POLL_MS)
+    })
+    onBeforeUnmount(() => clearInterval(timer))
+
+    return {
+      kt,
+      hasAgy,
+      quota,
+      quotaError,
+      busy,
+      focusedRow,
+      focusedContext,
+      focusedTokens,
+      summary,
+      refresh: () => refresh(true),
+      openDashboard: () => kt.openTab("creatures"),
+    }
+  },
+  template: `
+    <ElPopover v-if="hasAgy" trigger="click" :width="340" placement="bottom-end">
+      <template #reference>
+        <button type="button" class="agy-status-pill" data-test="status-pill">
+          <span class="agy-status-dot" :data-tone="summary?.tone || 'muted'" data-test="status-dot" />
+          <span class="agy-status-text" data-test="status-text">{{ kt.t("statusQuotaLabel") }} {{ summary?.text || "—" }}</span>
+        </button>
+      </template>
+      <div class="kt-v2 agy-popover" data-test="status-popover">
+        <div class="agy-popover-head">
+          <span class="agy-popover-title">{{ kt.t("quotaTitle") }}</span>
+          <div class="agy-group-actions">
+            <ActionButton size="sm" variant="ghost" icon="i-carbon-renew" data-test="status-refresh" :disabled="busy" @click="refresh">{{ kt.t("refresh") }}</ActionButton>
+            <ActionButton size="sm" variant="ghost" icon="i-carbon-launch" data-test="status-open" @click="openDashboard">{{ kt.t("openDashboard") }}</ActionButton>
+          </div>
+        </div>
+        <div v-if="focusedRow" class="agy-popover-creature" data-test="status-creature">
+          <p class="kt-text-caption"><strong>{{ focusedRow.name }}</strong> · {{ focusedRow.model || "-" }}</p>
+          <p v-if="focusedContext" class="kt-text-caption agy-hint">{{ kt.t("context") }}: {{ focusedContext }}</p>
+          <p v-if="focusedTokens" class="kt-text-caption agy-hint">{{ kt.t("tokens") }}: {{ focusedTokens }}</p>
+        </div>
+        <p v-if="quotaError" class="kt-text-caption agy-error" data-test="status-error">{{ quotaError }}</p>
+        <QuotaGroups v-else-if="quota?.groups?.length" :quota="quota" compact />
+        <p v-else-if="quota?.error" class="kt-text-caption agy-hint" data-test="status-error">{{ quota.error }}</p>
+        <p v-else class="kt-text-caption agy-hint" data-test="status-empty">{{ busy ? kt.t("checking") : kt.t("noQuota") }}</p>
+      </div>
+    </ElPopover>`,
+}
+
 export default defineExtension((kt) => {
   kt.registerSettingsSection("agy", SettingsSection)
   kt.registerTab("creatures", CreaturesTab)
+  kt.registerStatusItem("quota", QuotaStatusItem)
 })

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from kohakuterrarium.api.ext import require_admin
 
+from kt_agy.creature.defaults import load_defaults
 from kt_agy.creature.home import (
     HomeError,
     HomeInUseError,
@@ -20,6 +21,7 @@ from kt_agy.creature.home import (
     remove_saved_home,
 )
 from kt_agy.kt.node import package_node
+from kt_agy.ui.status import check_quota
 
 router = APIRouter()
 
@@ -41,6 +43,12 @@ async def homes_in_use(node=Depends(package_node)) -> set[Path]:
 @router.get("/creatures")
 async def creatures(node=Depends(package_node)) -> dict:
     return {"creatures": await node.call("creatures")}
+
+
+@router.get("/quota")
+async def quota(refresh: bool = False) -> dict:
+    defaults = await asyncio.to_thread(load_defaults)
+    return await check_quota(defaults.get("agy_path"), force=refresh)
 
 
 @router.get("/homes", dependencies=[Depends(require_admin)])

@@ -15,8 +15,9 @@ from kohakuterrarium.modules.ui_owner import (
 
 from kt_agy.creature.defaults import load_defaults
 from kt_agy.discovery import ProbeCache
+from kt_agy.quota import QuotaCache
 from kt_agy.ui.owner import AgyUI
-from kt_agy.ui.status import check_status
+from kt_agy.ui.status import check_quota, check_status
 
 
 @dataclass(frozen=True)
@@ -157,16 +158,27 @@ async def test_non_admins_cannot_save_and_viewers_get_targeted_pushes():
 async def test_real_check_over_the_fake_agy(fake_agy, monkeypatch):
     monkeypatch.setenv("KT_AGY_BIN", str(fake_agy.binary))
     cache = ProbeCache()
+    qcache = QuotaCache()
 
     async def check(agy_path, *, force=False):
-        return await check_status(agy_path, force=force, cache=cache)
+        return await check_status(
+            agy_path, force=force, cache=cache, quota_cache=qcache
+        )
 
-    owner = AgyUI(check)
+    async def qcheck(agy_path, *, force=False):
+        return await check_quota(agy_path, force=force, cache=qcache)
+
+    owner = AgyUI(check, qcheck)
     recorder(owner)
     state = await owner_call(owner, "refresh", {}, Ctx())
     assert state["status"]["tier"] == "Fake Tier"
     assert state["status"]["source"] == "KT_AGY_BIN"
+    assert state["status"]["quota"]["available"] is True
+    fake_agy.quota("credits")
+    updated = await owner_call(owner, "refresh_quota", {}, Ctx())
+    assert updated["status"]["quota"]["remaining_credits"] == 250
     assert fake_agy.received("session/prompt") == []
+    assert len(fake_agy.received("session/new")) == 1
 
 
 async def test_a_new_agy_path_is_checked_after_a_running_check(tmp_path):

@@ -35,6 +35,7 @@ from kt_agy.mcp_bridge.host import (
     ToolResult,
     ToolSpec,
 )
+from kt_agy.quota import read_quota
 from kt_agy.workspace import AgentSpec, AgyHome, HookDecision, render_hooks
 
 pytestmark = [
@@ -553,3 +554,9 @@ async def test_l_agy_creature_in_a_terrarium(kt_agy_installed, tmp_path, monkeyp
         assert "ZEBRA-42" in recall.text
         assert again.harness_state()["session_id"] == agy_session
         assert again.harness_state()["thought_level"] == "low"
+
+
+async def test_m_quota_usage_reports_groups_and_buckets():
+    quota = await read_quota()
+    assert quota.groups
+    assert any(group.buckets for group in quota.groups)

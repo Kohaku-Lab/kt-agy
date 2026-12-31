@@ -12,7 +12,8 @@ agy 1.5.0 or newer.
 - **agy owns its loop.** agy decides which tools to call, gets their results
   and ends its turns. KT never uses agy as a model step: the `agy` backend is
   bound to `AgyCreature`, KT refuses it anywhere a model is needed, and the
-  provider class only lists models and runs `kt doctor`.
+  provider class only lists models, reports plan quota windows and runs
+  `kt doctor`.
 - It talks to agy only through supported interfaces: `agy acp` (the Agent
   Client Protocol over stdio), MCP servers, custom agents and hooks. It passes
   `--dangerously-skip-permissions` only when you set `skip_permissions`
@@ -195,8 +196,9 @@ creature starts agy when its saved state is restored.
 ## Dashboard UI
 
 kt-agy ships a KT UI extension (the `ui:` block of `kohaku.yaml`; see KT's
-`docs/en/guides/ui-extensions.md`). On a single-user host it is on by
-default; Catalog → Installed has its switch.
+`docs/en/guides/ui-extensions.md`), localized in English and Simplified
+Chinese (`en`, `zh-CN`). On a single-user host it is on by default; Catalog →
+Installed has its switch.
 
 **Settings → Antigravity (agy)** (owner: the package handler
 `kt_agy.ui.owner:AgyUI`):
@@ -209,19 +211,30 @@ default; Catalog → Installed has its switch.
   `agy acp --login` in a terminal. Settings rechecks a signed-out result
   when you return to the window or browser tab, or reopen this section.
   You can also press **Refresh** at any time.
+- **Quota usage**: remaining account quota per model group (for example
+  5-hour and weekly limits, count-based buckets, AI credits when reported, and
+  reset countdowns / timestamps) read from `agy usage --json` (falling back to
+  `agy -p "/usage" --output-format json` on older 1.5.x builds), with its own
+  **Refresh** button.
 - **Models**: the models agy offers, agy's current default model, and each
   model's own thought levels.
 - **Defaults for agy creatures**: see [Default options](#default-options-settings).
   Under multi-user mode only an admin can save them.
 
+On KohakuTerrarium 3.0.3 and newer, `AgyBackend.plan_windows` (`plan_windows:
+true` in `kohaku.yaml`) also feeds agy's active quota windows into KT's native
+**Settings → Providers** row, `/usage` and `kt usage`.
+
 **agy creatures** tab (raw routes `kt_agy.ui.api:router`, served under
 `/api/ext/kt-agy/`):
 
+- **Quota usage**: the same account quota bars and reset times right above your
+  running creatures.
 - **Running agy creatures** of yours in this KT: name, KT
   session, agy session id, model / thought level / mode, the last context use
-  (used / size) and the state (`idle`, `turn running`, `steering`, `waiting
-  for approval`, `agy not running`), with **Open session**. The list
-  refreshes every 5 seconds.
+  (used / size), last turn token counts (input, output, cached, thought) and
+  the state (`idle`, `turn running`, `steering`, `waiting for approval`,
+  `agy not running`), with **Open session**. The list refreshes every 5 seconds.
 - **Saved agy homes** under `<KT config dir>/kt-agy/creatures/`: size, last
   use, and a mark when the home's KT session file no longer exists (or when a
   home has no session record). **Remove** deletes a home after a
@@ -231,14 +244,25 @@ default; Catalog → Installed has its switch.
   need the admin rule (`require_admin`: the admin token, and the admin role
   under multi-user mode).
 
+**Session bar status item** (`status-item` `quota`):
+
+- Appears on the right side of the session top bar whenever the active session
+  contains an `agy` creature (hidden in non-agy sessions without invoking `agy`).
+- Summarizes the active model group's remaining quota (colored by health) and
+  opens a popover with all quota groups, the focused creature's context / token
+  usage, a **Refresh** action and a shortcut to the **agy creatures** tab. It
+  refreshes automatically when a turn in the session finishes.
+
 | Route | Purpose |
 |---|---|
 | `GET /api/ext/kt-agy/creatures` | the caller's running agy creatures |
+| `GET /api/ext/kt-agy/quota` | account quota usage (`?refresh=true` bypasses the 60 s cache) |
 | `GET /api/ext/kt-agy/homes` | saved homes (admin) |
 | `DELETE /api/ext/kt-agy/homes/{name}` | remove a saved home (admin); 409 when in use, 503 when the creatures do not answer, 404 when unknown |
 
 Owner actions (`POST /api/extensions/owner/call`, owner `package:kt-agy`):
-`refresh` (check agy again) and `save_defaults` (`{"defaults": {...}}`).
+`refresh` (check agy status and quota again), `refresh_quota` (re-read account
+quota only) and `save_defaults` (`{"defaults": {...}}`).
 
 ## Known limits
 
@@ -278,9 +302,10 @@ Owner actions (`POST /api/extensions/owner/call`, owner `package:kt-agy`):
 | `kt_agy.workspace` | Agy home layout, custom agent files, `hooks.json`, and the hook command that asks a KT hook host. |
 | `kt_agy.kt` | What KohakuTerrarium 2.2 and 3.0 have in different places, or only 3.0 has. |
 | `kt_agy.shell` | `helper.sh`: the bridge and the hook command where there is no Python to start, in KohakuTerrarium's app on a phone. KT speaks MCP and answers the hook at its end of the channel; the script only carries lines. |
-| `kt_agy.provider` | The `agy` backend's class: model discovery and `kt doctor` only. |
+| `kt_agy.provider` | The `agy` backend's class: model discovery, plan quota windows and `kt doctor` only. |
 | `kt_agy.discovery` | The no-prompt `session/new` probe (models, default model, account tier) and its cache. |
-| `kt_agy.ui` | Dashboard UI backend: `status` (agy status check), `owner` (Settings owner), `api` (dashboard routes). The frontend is `ui/` (plain ESM, no build step). |
+| `kt_agy.quota` | Reads account quota from `agy usage --json` (or `agy -p "/usage" --output-format json`) and caches it briefly. |
+| `kt_agy.ui` | Dashboard UI backend: `status` (agy status and quota check), `owner` (Settings owner), `api` (dashboard routes). The frontend is `ui/` (plain ESM, no build step). |
 
 ## agy behaviour this package relies on (agy 1.5.20)
 

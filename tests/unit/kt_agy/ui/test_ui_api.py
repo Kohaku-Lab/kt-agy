@@ -155,6 +155,13 @@ async def test_creatures_homes_and_guarded_removal(
             assert row["session_file"] and Path(row["session_file"]).exists()
             live_name = Path(row["home"]).name
 
+            quota = (await http.get("/quota?refresh=true")).json()
+            assert quota["available"] is True
+            assert [g["name"] for g in quota["groups"]] == [
+                "Gemini Models",
+                "Claude and GPT models",
+            ]
+
             homes = (await http.get("/homes")).json()
             assert homes["root"] == str(homes_root())
             by_name = {h["name"]: h for h in homes["homes"]}

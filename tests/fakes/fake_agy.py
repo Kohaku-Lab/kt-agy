@@ -57,7 +57,9 @@ import threading
 import time
 
 LOG = os.environ.get("FAKE_AGY_LOG")
+USAGE_LOG = os.environ.get("FAKE_AGY_USAGE_LOG")
 MODE = os.environ.get("FAKE_AGY_MODE", "")
+QUOTA_MODE = os.environ.get("FAKE_AGY_QUOTA", "")
 
 
 def argv_value(flag: str) -> str | None:
@@ -872,9 +874,120 @@ def handle(message: dict) -> None:
                 reply(msg_id, error={"code": -32601, "message": f"no {method}"})
 
 
+def usage_payload(extra_data: dict | None = None) -> dict:
+    data = {
+        "description": "Within each group, models share a weekly limit and a 5-hour limit.",
+        "groups": [
+            {
+                "name": "Gemini Models",
+                "description": "Models within this group: Gemini 4 Neon, Gemini 4 Hydrogen",
+                "buckets": [
+                    {
+                        "id": "gemini-weekly",
+                        "name": "Weekly Limit Remaining",
+                        "window": "weekly",
+                        "remaining_fraction": 0.81,
+                        "reset_time": "2027-01-03T01:53:01Z",
+                    },
+                    {
+                        "id": "gemini-5h",
+                        "name": "Five Hour Limit Remaining",
+                        "window": "5h",
+                        "remaining_fraction": 0.91,
+                        "reset_time": "2026-12-31T07:01:21Z",
+                    },
+                ],
+            },
+            {
+                "name": "Claude and GPT models",
+                "description": "Models within this group: Claude Opus 5.5",
+                "buckets": [
+                    {
+                        "id": "3p-weekly",
+                        "name": "Weekly Limit Remaining",
+                        "window": "weekly",
+                        "remaining_fraction": 0.0,
+                        "reset_time": "2026-12-31T14:28:27Z",
+                    },
+                    {
+                        "id": "3p-5h",
+                        "name": "Five Hour Limit Remaining",
+                        "window": "5h",
+                        "disabled": True,
+                        "remaining_fraction": 0.72,
+                    },
+                ],
+            },
+        ],
+        **(extra_data or {}),
+    }
+    return {
+        "conversation_id": "",
+        "status": "SUCCESS",
+        "response": (
+            "Gemini Models\tWeekly Limit Remaining\t81%\t2027-01-03T01:53:01Z\n"
+            "Gemini Models\tFive Hour Limit Remaining\t91%\t2026-12-31T07:01:21Z\n"
+            "Claude and GPT models\tWeekly Limit Remaining\t0%\t2026-12-31T14:28:27Z\n"
+            "Claude and GPT models\tFive Hour Limit Remaining\tdisabled\t\n"
+        ),
+        "command": {"name": "usage", "data": data},
+    }
+
+
+def run_usage() -> None:
+    if USAGE_LOG:
+        with open(USAGE_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"argv": sys.argv[1:]}) + "\n")
+    is_subcommand = sys.argv[1:2] == ["usage"]
+    if QUOTA_MODE == "legacy" and is_subcommand:
+        sys.stderr.write('Error: unexpected argument "usage".\n')
+        sys.exit(2)
+    if QUOTA_MODE == "auth" or (MODE == "no-keyring" and account() is None):
+        sys.stderr.write("Error: Not signed in. Run `agy acp --login`.\n")
+        sys.exit(1)
+    if QUOTA_MODE == "apikey":
+        sys.stderr.write(
+            "\x1b[31mAccount quota is not available when signed in with GEMINI_API_KEY.\x1b[0m\n"
+        )
+        sys.exit(2)
+    if QUOTA_MODE == "badjson":
+        print("not json at all")
+        return
+    if QUOTA_MODE == "tsv":
+        payload = usage_payload()
+        payload.pop("command")
+        print(json.dumps(payload))
+        return
+    if QUOTA_MODE == "credits":
+        payload = usage_payload(
+            {
+                "remaining_credits": 250,
+                "groups": [
+                    {
+                        "name": "Special Models",
+                        "buckets": [
+                            {
+                                "id": "counted",
+                                "name": "Requests Remaining",
+                                "remaining_amount": 40,
+                            },
+                            {"id": "unknown", "name": "Preview Limit"},
+                        ],
+                    }
+                ],
+            }
+        )
+        print(json.dumps(payload))
+        return
+    print(json.dumps(usage_payload()))
+
+
 def main() -> None:
     if "--version" in sys.argv:
         print(f"agy {os.environ.get('FAKE_AGY_VERSION', '1.5.20')}")
+        return
+    if sys.argv[1:2] == ["usage"] or ("-p" in sys.argv and "/usage" in sys.argv):
+        run_usage()
         return
     log({"argv": sys.argv[1:]})
     load_state()

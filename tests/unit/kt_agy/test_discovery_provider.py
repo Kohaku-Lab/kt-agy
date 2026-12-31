@@ -21,6 +21,7 @@ from kt_agy.discovery import (
 )
 from kt_agy.errors import AcpRpcError, AgyVersionError
 from kt_agy.provider import AgyBackend
+from kt_agy.quota import QuotaCache
 from kt_agy.variants import agy_variants
 
 AGY_OPTIONS = [
@@ -243,3 +244,29 @@ async def test_backend_uses_the_default_agy_path(fake_agy, monkeypatch, tmp_path
     assert [m.id for m in await AgyBackend.discover_models(None)] == ["x"]
     assert seen == [str(fake_agy.binary)]
     assert AgyBackend.doctor() == f"agy 1.5.20 at {fake_agy.binary}"
+
+
+async def test_backend_plan_windows(fake_agy, monkeypatch):
+    monkeypatch.setenv("KT_AGY_BIN", str(fake_agy.binary))
+    monkeypatch.setattr("kt_agy.provider.QUOTA_CACHE", QuotaCache())
+    windows = await AgyBackend.plan_windows(None)
+    assert windows == [
+        {
+            "name": "Gemini Models",
+            "minutes": 7 * 24 * 60,
+            "used_percent": 19,
+            "resets_at": 1798941181.0,
+        },
+        {
+            "name": "Gemini Models",
+            "minutes": 300,
+            "used_percent": 9,
+            "resets_at": 1798700481.0,
+        },
+        {
+            "name": "Claude and GPT models",
+            "minutes": 7 * 24 * 60,
+            "used_percent": 100,
+            "resets_at": 1798727307.0,
+        },
+    ]

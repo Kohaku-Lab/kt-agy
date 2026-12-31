@@ -26,3 +26,9 @@ export const ElTag = {
   props: { type: String, size: String, effect: String },
   template: `<span :data-tag-type="type"><slot /></span>`,
 }
+
+export const ElPopover = {
+  name: "ElPopover",
+  props: { trigger: String, width: [Number, String], placement: String },
+  template: `<div data-popover-root><slot name="reference" /><div data-popover-body><slot /></div></div>`,
+}

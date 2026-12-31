@@ -18,7 +18,7 @@ from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.creature.defaults import defaults_file, load_defaults, save_defaults
 from kt_agy.creature.options import AGY_MODES, PROMPT_MODES, AgyOptionError
-from kt_agy.ui.status import check_status
+from kt_agy.ui.status import check_quota, check_status
 
 logger = get_logger(__name__)
 
@@ -31,12 +31,14 @@ def can_edit(context: Any) -> bool:
 
 
 class AgyUI(UIOwnerMixin):
-    """agy status, models and creature defaults."""
+    """agy status, quota, models and creature defaults."""
 
-    def __init__(self, check=check_status):
+    def __init__(self, check=check_status, quota_check=check_quota):
         self._check = check
+        self._quota_check = quota_check
         self._status: dict[str, Any] | None = None
         self._task: asyncio.Task | None = None
+        self._quota_task: asyncio.Task | None = None
         self._viewers: dict[int, Any] = {}
 
     # ── state ──────────────────────────────────────────────────────
@@ -53,6 +55,9 @@ class AgyUI(UIOwnerMixin):
         return {
             "status": self._status,
             "checking": self._task is not None and not self._task.done(),
+            "checking_quota": (
+                self._quota_task is not None and not self._quota_task.done()
+            ),
             "defaults": defaults,
             "defaults_file": str(defaults_file()),
             "choices": {"mode": list(AGY_MODES), "prompt_mode": list(PROMPT_MODES)},
@@ -92,14 +97,38 @@ class AgyUI(UIOwnerMixin):
             self._task = None if self._task is asyncio.current_task() else self._task
         await self._push()
 
+    def _start_quota_check(self, *, force: bool) -> asyncio.Task:
+        if self._quota_task is None or self._quota_task.done():
+            self._quota_task = asyncio.create_task(self._run_quota_check(force))
+        return self._quota_task
+
+    async def _run_quota_check(self, force: bool) -> None:
+        try:
+            defaults = await asyncio.to_thread(load_defaults)
+            quota = await self._quota_check(defaults.get("agy_path"), force=force)
+            if isinstance(self._status, dict):
+                self._status = {**self._status, "quota": quota}
+        except Exception as exc:
+            logger.warning("agy quota check failed", error=str(exc))
+        finally:
+            if self._quota_task is asyncio.current_task():
+                self._quota_task = None
+        await self._push()
+
     # ── actions ────────────────────────────────────────────────────
 
     async def ui_call(self, action: str, args: dict, context: Any = None) -> Any:
-        """``refresh`` re-checks agy; ``save_defaults`` stores creature defaults."""
+        """``refresh`` / ``refresh_quota`` re-check agy; ``save_defaults`` stores defaults."""
         self._note_viewer(context)
         match action:
             case "refresh":
                 await asyncio.shield(self._start_check(force=True))
+                return await self._state(context)
+            case "refresh_quota":
+                if self._status is None:
+                    await asyncio.shield(self._start_check(force=True))
+                else:
+                    await asyncio.shield(self._start_quota_check(force=True))
                 return await self._state(context)
             case "save_defaults":
                 return await self.save(args, context)
@@ -125,11 +154,13 @@ class AgyUI(UIOwnerMixin):
         return {"ok": True, "defaults": saved}
 
     async def aclose(self) -> None:
-        """Cancel a running check when the handler is replaced or unloaded."""
-        task, self._task = self._task, None
-        if task is not None and not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        """Cancel running checks when the handler is replaced or unloaded."""
+        tasks = [self._task, self._quota_task]
+        self._task = self._quota_task = None
+        for task in tasks:
+            if task is not None and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass

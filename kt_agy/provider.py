@@ -1,4 +1,4 @@
-"""The ``agy`` entry of ``llm_backends:``: model discovery and doctor only.
+"""The ``agy`` entry of ``llm_backends:``: model discovery, plan windows and doctor.
 
 agy runs its own agent loop, so it is never a KT model step: building a
 provider from a profile raises. agy is meant to run as an external creature.
@@ -7,6 +7,7 @@ provider from a profile raises. agy is meant to run as an external creature.
 import asyncio
 import shutil
 import subprocess
+from datetime import datetime
 from typing import Any
 
 from kohakuterrarium.errors import LLMNotConfiguredError
@@ -16,6 +17,7 @@ from kt_agy.creature.defaults import load_defaults
 from kt_agy.discovery import PROBE_CACHE
 from kt_agy.errors import AgyProcessError
 from kt_agy.kt.models import DiscoveredModel
+from kt_agy.quota import QUOTA_CACHE
 from kt_agy.variants import agy_variants
 from kt_agy.version import format_version, parse_version, require_supported
 
@@ -23,10 +25,20 @@ NOT_A_MODEL_STEP = (
     "agy runs its own agent loop and cannot be a KohakuTerrarium model step. "
     "Run it as an external creature instead."
 )
+MINUTES = {"5h": 300, "weekly": 7 * 24 * 60}
+
+
+def _resets_at(reset_time: str | None) -> float | None:
+    if not reset_time:
+        return None
+    try:
+        return datetime.fromisoformat(reset_time.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class AgyBackend:
-    """Package backend class for agy: lists models, never builds a provider."""
+    """Package backend class for agy: lists models and quota, never builds a provider."""
 
     @classmethod
     def from_profile(cls, profile: Any) -> Any:
@@ -53,6 +65,23 @@ class AgyBackend:
                 ),
             )
             for model in probe.models
+        ]
+
+    @classmethod
+    async def plan_windows(cls, backend: Any) -> list[dict[str, Any]]:
+        """Subscription quota windows for KohakuTerrarium 3.0.3+ Providers / usage views."""
+        defaults = await asyncio.to_thread(load_defaults)
+        quota = await QUOTA_CACHE.get(defaults.get("agy_path"))
+        return [
+            {
+                "name": group.name,
+                "minutes": MINUTES.get(bucket.window or ""),
+                "used_percent": round(100 * (1 - bucket.remaining_fraction)),
+                "resets_at": _resets_at(bucket.reset_time),
+            }
+            for group in quota.groups
+            for bucket in group.buckets
+            if not bucket.disabled and bucket.remaining_fraction is not None
         ]
 
     @classmethod

@@ -25,6 +25,7 @@ llm_backends:
       used as a model step; the class only lists models and checks agy.
     credentials: external
     model_discovery: true
+    plan_windows: true
     # Only agy creatures may pick agy models, and agy creatures pick only agy models.
     exclusive_models: true
     locked_creature: true
@@ -88,6 +89,8 @@ ui:
   styles: [ui/style.css]
   i18n:
     en: ui/i18n/en.json
+    zh-CN: ui/i18n/zh-CN.json
+    zh: ui/i18n/zh-CN.json
   handler: kt_agy.ui.owner:AgyUI
   api: kt_agy.ui.api:router
   node: kt_agy.ui.node
@@ -97,10 +100,18 @@ ui:
       label: "Antigravity (agy)"
       owner: package
       icon: i-carbon-bot
-      description: agy status and sign-in, models, and defaults for agy creatures.
+      description: agy status, sign-in, quota usage, models, and defaults for agy creatures.
     - kind: tab
       id: creatures
       label: "agy creatures"
       owner: package
       icon: i-carbon-bot
-      description: Running agy creatures and their saved agy homes.
+      description: agy quota usage, running agy creatures, and their saved agy homes.
+    - kind: status-item
+      id: quota
+      label: "agy quota"
+      owner: package
+      side: right
+      maxWidth: 240
+      order: 40
+      description: Remaining agy account quota in sessions with an agy creature.

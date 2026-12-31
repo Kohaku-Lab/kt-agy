@@ -88,6 +88,7 @@ class FakeAgy:
     def __init__(self, folder: Path, monkeypatch: pytest.MonkeyPatch):
         self.binary = folder / "agy"
         self.log = folder / "fake_agy.jsonl"
+        self.usage_log = folder / "fake_agy_usage.jsonl"
         if os.name == "nt":
             self.binary = folder / "agy.cmd"
             line = f'@"{sys.executable}" -X utf8 "{FAKE_AGY}" %*\n'
@@ -97,14 +98,27 @@ class FakeAgy:
         self.binary.chmod(self.binary.stat().st_mode | stat.S_IXUSR)
         self._monkeypatch = monkeypatch
         monkeypatch.setenv("FAKE_AGY_LOG", str(self.log))
+        monkeypatch.setenv("FAKE_AGY_USAGE_LOG", str(self.usage_log))
         monkeypatch.delenv("FAKE_AGY_MODE", raising=False)
+        monkeypatch.delenv("FAKE_AGY_QUOTA", raising=False)
         monkeypatch.delenv("FAKE_AGY_VERSION", raising=False)
 
     def mode(self, value: str) -> None:
         self._monkeypatch.setenv("FAKE_AGY_MODE", value)
 
+    def quota(self, value: str) -> None:
+        self._monkeypatch.setenv("FAKE_AGY_QUOTA", value)
+
     def version(self, value: str) -> None:
         self._monkeypatch.setenv("FAKE_AGY_VERSION", value)
+
+    def usage_calls(self) -> list[list[str]]:
+        if not self.usage_log.exists():
+            return []
+        return [
+            json.loads(line)["argv"]
+            for line in self.usage_log.read_text(encoding="utf-8").splitlines()
+        ]
 
     def received(self, method: str | None = None) -> list[dict]:
         if not self.log.exists():
