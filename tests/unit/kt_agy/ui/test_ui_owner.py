@@ -44,6 +44,15 @@ class Check:
         return {"found": True, "signed_in": True, "n": len(self.calls)}
 
 
+class QuotaCheck(Check):
+    """A scripted ``check_quota``: each answer has another amount of credits."""
+
+    async def __call__(self, agy_path, *, force=False):
+        self.calls.append((agy_path, force))
+        await self.gate.wait()
+        return {"available": True, "remaining_credits": len(self.calls)}
+
+
 def recorder(owner):
     pushes = []
     bind_publisher(
@@ -63,7 +72,7 @@ async def until(condition, timeout: float = 10.0) -> None:
 async def test_first_view_checks_once_and_pushes():
     check = Check()
     check.gate.clear()
-    owner = AgyUI(check)
+    owner = AgyUI(check, QuotaCheck())
     pushes = recorder(owner)
     state = await owner_state(owner, Ctx())
     assert state["status"] is None and state["checking"] is True
@@ -80,9 +89,33 @@ async def test_first_view_checks_once_and_pushes():
     assert check.calls == [(None, False)]
 
 
+async def test_the_sign_in_shows_before_a_slow_quota_and_a_later_view_asks_again(
+    monkeypatch,
+):
+    quota = QuotaCheck()
+    quota.gate.clear()
+    owner = AgyUI(Check(), quota)
+    pushes = recorder(owner)
+    await owner_state(owner, Ctx())
+    await until(lambda: pushes and quota.calls)
+    first = pushes[-1][1]
+    assert first["status"]["signed_in"] is True and first["checking"] is False
+    assert first["status"]["quota"] is None and first["checking_quota"] is True
+    quota.gate.set()
+    await until(lambda: pushes[-1][1]["checking_quota"] is False)
+    assert pushes[-1][1]["status"]["quota"]["remaining_credits"] == 1
+
+    await owner_state(owner, Ctx())
+    assert quota.calls == [(None, False)]
+    monkeypatch.setattr("kt_agy.ui.owner.CACHE_SECONDS", -1.0)
+    state = await owner_state(owner, Ctx())
+    assert state["status"]["quota"]["remaining_credits"] == 2
+    assert state["checking_quota"] is False
+
+
 async def test_refresh_forces_a_new_check():
     check = Check()
-    owner = AgyUI(check)
+    owner = AgyUI(check, QuotaCheck())
     recorder(owner)
     result = await owner_call(owner, "refresh", {}, Ctx())
     assert result["status"]["n"] == 1
@@ -93,7 +126,7 @@ async def test_refresh_forces_a_new_check():
 
 async def test_save_defaults_validates_stores_and_rechecks_a_new_path(tmp_path):
     check = Check()
-    owner = AgyUI(check)
+    owner = AgyUI(check, QuotaCheck())
     pushes = recorder(owner)
     result = await owner_call(
         owner,
@@ -135,7 +168,7 @@ async def test_save_defaults_validates_stores_and_rechecks_a_new_path(tmp_path):
 
 
 async def test_non_admins_cannot_save_and_viewers_get_targeted_pushes():
-    owner = AgyUI(Check())
+    owner = AgyUI(Check(), QuotaCheck())
     pushes = recorder(owner)
     user = Ctx(user_id=7, multi_user=True, is_admin=False)
     admin = Ctx(user_id=1, multi_user=True, is_admin=True)
@@ -169,22 +202,28 @@ async def test_real_check_over_the_fake_agy(fake_agy, monkeypatch):
         return await check_quota(agy_path, force=force, cache=qcache)
 
     owner = AgyUI(check, qcheck)
-    recorder(owner)
+    pushes = recorder(owner)
     state = await owner_call(owner, "refresh", {}, Ctx())
     assert state["status"]["tier"] == "Fake Tier"
     assert state["status"]["source"] == "KT_AGY_BIN"
-    assert state["status"]["quota"]["available"] is True
+    await until(lambda: pushes and pushes[-1][1]["status"]["quota"])
+    assert pushes[-1][1]["status"]["quota"]["available"] is True
     fake_agy.quota("credits")
     updated = await owner_call(owner, "refresh_quota", {}, Ctx())
     assert updated["status"]["quota"]["remaining_credits"] == 250
+    # Signed out since then: nobody is told the figures of before.
+    fake_agy.mode("no-keyring")
+    out = await owner_call(owner, "refresh", {}, Ctx())
+    assert out["status"]["signed_in"] is False
+    assert (await qcheck(None))["signed_in"] is False
     assert fake_agy.received("session/prompt") == []
-    assert len(fake_agy.received("session/new")) == 1
+    assert len(fake_agy.received("session/new")) == 2
 
 
 async def test_a_new_agy_path_is_checked_after_a_running_check(tmp_path):
     check = Check()
     check.gate.clear()
-    owner = AgyUI(check)
+    owner = AgyUI(check, QuotaCheck())
     pushes = recorder(owner)
     await owner_state(owner, Ctx())
     await until(lambda: check.calls)
@@ -211,7 +250,7 @@ async def test_a_new_agy_path_is_checked_after_a_running_check(tmp_path):
 async def test_aclose_cancels_a_running_check():
     check = Check()
     check.gate.clear()
-    owner = AgyUI(check)
+    owner = AgyUI(check, QuotaCheck())
     recorder(owner)
     await owner_state(owner, Ctx())
     await until(lambda: check.calls)

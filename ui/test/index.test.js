@@ -5,12 +5,17 @@ import { createMockHost } from "@kohakuterrarium/ui-sdk"
 
 import en from "../i18n/en.json"
 import zhCN from "../i18n/zh-CN.json"
+import zhTW from "../i18n/zh-TW.json"
 import register, {
+  CHECK_MS,
   CreaturesTab,
   POLL_MS,
+  QUOTA_GAP_MS,
+  QUOTA_POLL_MS,
   QuotaStatusItem,
   SettingsSection,
   activityTone,
+  bucketName,
   bucketPercent,
   bucketTone,
   contextText,
@@ -129,8 +134,15 @@ test("registers the settings section, the dashboard tab and the session status i
   expect([...host.registered["status-item"].keys()]).toEqual(["quota"])
 })
 
-test("zh-CN bundle covers every English translation key", () => {
-  expect(Object.keys(zhCN).sort()).toEqual(Object.keys(en).sort())
+test.each([
+  ["zh-CN", zhCN],
+  ["zh-TW", zhTW],
+])("%s has every English text with its placeholders", (_name, bundle) => {
+  const holes = (texts) =>
+    Object.fromEntries(
+      Object.entries(texts).map(([key, text]) => [key, (text.match(/\{\w+\}/g) || []).sort()]),
+    )
+  expect(holes(bundle)).toEqual(holes(en))
 })
 
 test("helpers: sizes, context, tokens, quota math, form round trip, error messages", () => {
@@ -167,12 +179,17 @@ test("helpers: sizes, context, tokens, quota math, form round trip, error messag
   expect(formatResetTime("2026-12-31T07:00:00Z", t, now)).toContain("resets in 3h")
   expect(formatResetTime("2026-12-31T01:00:00Z", t, now)).toContain("resets at")
 
-  expect(quotaSummary(QUOTA, "agy/gemini-4-neon")).toEqual({
+  // agy before 1.5.x with `usage` tells the limits by name only.
+  expect(bucketName({ name: "Five Hour Limit Remaining" }, t)).toBe("5-hour limit")
+  expect(bucketName({ name: "Weekly", window: "weekly" }, t)).toBe("Weekly limit")
+  expect(bucketName({ name: "Requests Remaining" }, t)).toBe("Requests")
+
+  expect(quotaSummary(QUOTA, "agy/gemini-4-neon")).toMatchObject({
     group: "Gemini Models",
     text: "81% · 91%",
     tone: "ok",
   })
-  expect(quotaSummary(QUOTA, "claude-opus-5-5")).toEqual({
+  expect(quotaSummary(QUOTA, "claude-opus-5-5")).toMatchObject({
     group: "Claude and GPT models",
     text: "0%",
     tone: "error",
@@ -230,8 +247,8 @@ test("settings: status, tier, quota usage, models with the current default; no p
   expect(wrapper.findAll("[data-test=quota-group-row]")).toHaveLength(2)
   const buckets = wrapper.findAll("[data-test=quota-bucket]")
   expect(buckets).toHaveLength(4)
-  expect(buckets[0].find("[data-test=bucket-value]").text()).toContain("81% remaining")
-  expect(buckets[0].find("[data-test=bucket-value]").text()).toContain("19% used")
+  expect(buckets[0].find("[data-test=bucket-value]").text()).toBe("81% left")
+  expect(buckets[0].find("[data-test=bucket-value]").attributes("title")).toBe("19% used")
   expect(buckets[2].find("[data-test=bucket-value]").attributes("data-tone")).toBe("error")
   expect(buckets[3].find("[data-test=bucket-disabled]").text()).toBe("disabled")
 
@@ -241,8 +258,9 @@ test("settings: status, tier, quota usage, models with the current default; no p
 
   host.state.locale = "zh-CN"
   await flush()
-  expect(wrapper.find("[data-test=quota-section]").text()).toContain("额度用量")
+  expect(wrapper.find("[data-test=quota-section]").text()).toContain(zhCN.quotaTitle)
   expect(buckets[0].find("[data-test=bucket-value]").text()).toContain("剩余 81%")
+  expect(buckets[0].find("[data-test=bucket-name]").text()).toBe(zhCN.windowWeekly)
 
   expect(wrapper.findAll("[data-test=model]")).toHaveLength(2)
   expect(
@@ -311,6 +329,24 @@ test("settings: missing binary and first check in progress", async () => {
   })
   await flush()
   expect(wrapper.find("[data-test=binary]").text()).toContain("Cannot find the agy binary.")
+})
+
+test("settings: a check whose end was not told is asked about until it is over", async () => {
+  vi.useFakeTimers()
+  const host = createMockHost({
+    messages: { en },
+    owner: { state: { ...ownerState(), checking_quota: true }, actions: {} },
+  })
+  const asked = vi.spyOn(host.owner, "refresh").mockImplementation(async () => {
+    host.owner.state.value = ownerState()
+  })
+  const wrapper = mount(SettingsSection)
+  expect(wrapper.find("[data-test=refresh-quota]").attributes("disabled")).toBeDefined()
+  await vi.advanceTimersByTimeAsync(CHECK_MS + 10)
+  expect(wrapper.find("[data-test=refresh-quota]").attributes("disabled")).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(CHECK_MS * 5)
+  expect(asked).toHaveBeenCalledTimes(1)
+  wrapper.unmount()
 })
 
 test("settings: returning from CLI login refreshes a signed-out view once", async () => {
@@ -624,23 +660,28 @@ test("status-item: stays hidden in non-agy sessions without calling /quota", asy
   wrapper.unmount()
 })
 
-test("status-item: shows active model quota in agy sessions and refreshes on turn completion", async () => {
+function agySession(extra = {}) {
   const host = createMockHost({
     package: "kt-agy",
     messages: { en },
     session: { id: "graph_1" },
     creature: { name: "agyc", model: "agy/gemini-4-hydrogen" },
-    work: { completed: 1 },
-    routes: {
-      "GET /creatures": { creatures: [CREATURE] },
-      "GET /quota": QUOTA,
-    },
+    work: { sessionId: "graph_1", completed: 1 },
+    routes: { "GET /creatures": { creatures: [CREATURE] }, "GET /quota": QUOTA },
+    ...extra,
   })
-  const wrapper = mount(QuotaStatusItem)
+  const asked = () => host.requests.filter((r) => r.path === "/quota")
+  return { host, asked, wrapper: mount(QuotaStatusItem) }
+}
+
+test("status-item: shows the quota of the model in use, all of it on a click", async () => {
+  const { host, asked, wrapper } = agySession()
   await flush()
   await flush()
-  expect(wrapper.find("[data-test=status-pill]").exists()).toBe(true)
   expect(wrapper.find("[data-test=status-text]").text()).toBe("agy 81% · 91%")
+  expect(wrapper.find("[data-test=status-pill]").attributes("title")).toBe(
+    "Gemini Models\nWeekly limit: 81% left\n5-hour limit: 91% left",
+  )
   expect(wrapper.find("[data-test=status-dot]").attributes("data-tone")).toBe("ok")
   expect(wrapper.find("[data-test=status-creature]").text()).toContain("2,000 / 8,000 (25%)")
 
@@ -649,13 +690,63 @@ test("status-item: shows active model quota in agy sessions and refreshes on tur
   expect(wrapper.find("[data-test=status-text]").text()).toBe("agy 0%")
   expect(wrapper.find("[data-test=status-dot]").attributes("data-tone")).toBe("error")
 
-  host.state.work = { completed: 2 }
+  await wrapper.find("[data-test=status-refresh]").trigger("click")
   await flush()
-  await flush()
-  const refreshed = host.requests.filter((r) => r.path === "/quota" && r.config?.params?.refresh)
-  expect(refreshed).toHaveLength(1)
-
+  expect(asked().at(-1).config?.params).toEqual({ refresh: true })
   await wrapper.find("[data-test=status-open]").trigger("click")
   expect(host.openedTabs).toEqual(["kt-agy/creatures"])
+  wrapper.unmount()
+})
+
+test("status-item: asks agy once a minute at most while turns end, and rarely without", async () => {
+  vi.useFakeTimers()
+  const { host, asked, wrapper } = agySession()
+  await vi.advanceTimersByTimeAsync(10)
+  expect(asked()).toHaveLength(1)
+  for (const completed of [2, 3, 4]) {
+    host.state.work = { sessionId: "graph_1", completed }
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(asked()).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(QUOTA_GAP_MS)
+  expect(asked()).toHaveLength(2)
+
+  // Another session in front has a count of its own.
+  host.state.work = { sessionId: "graph_2", completed: 9 }
+  await vi.advanceTimersByTimeAsync(QUOTA_GAP_MS * 2)
+  host.state.work = { sessionId: "graph_1", completed: 4 }
+  await vi.advanceTimersByTimeAsync(QUOTA_GAP_MS * 2)
+  expect(asked()).toHaveLength(2)
+
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true)
+  try {
+    await vi.advanceTimersByTimeAsync(QUOTA_POLL_MS * 5)
+    expect(asked()).toHaveLength(2)
+  } finally {
+    hidden.mockRestore()
+  }
+  document.dispatchEvent(new Event("visibilitychange"))
+  await vi.advanceTimersByTimeAsync(10)
+  expect(asked()).toHaveLength(3)
+  await vi.advanceTimersByTimeAsync(QUOTA_POLL_MS + 10)
+  expect(asked()).toHaveLength(4)
+
+  wrapper.unmount()
+  await vi.advanceTimersByTimeAsync(QUOTA_POLL_MS * 3)
+  expect(asked()).toHaveLength(4)
+})
+
+test.each([
+  [{ available: false, signed_in: false, groups: [], error: null }, en.quotaSignedOut],
+  [{ available: true, signed_in: true, groups: [], error: null }, en.quotaNone],
+  [{ available: false, signed_in: null, groups: [], error: "agy is odd" }, "agy is odd"],
+])("status-item: says why there is no quota: %o", async (quota, text) => {
+  const { wrapper } = agySession({
+    routes: { "GET /creatures": { creatures: [CREATURE] }, "GET /quota": quota },
+  })
+  await flush()
+  await flush()
+  expect(wrapper.find("[data-test=status-text]").text()).toBe("agy —")
+  expect(wrapper.find("[data-test=status-popover]").text()).toContain(text)
   wrapper.unmount()
 })

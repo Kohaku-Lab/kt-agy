@@ -12,28 +12,16 @@ from typing import Any
 from kt_agy.acp.process import locate_agy
 from kt_agy.discovery import PROBE_CACHE, AgyProbe
 from kt_agy.errors import SIGN_IN_COMMAND, AcpAuthRequired, AgyError
-from kt_agy.quota import QUOTA_CACHE, AgyQuota
+from kt_agy.quota import QUOTA_CACHE
 from kt_agy.version import MIN_AGY_VERSION, format_version, read_version
 
 LOGIN_COMMAND = SIGN_IN_COMMAND
 
 
-def quota_fields(quota: AgyQuota, *, checked_at: float | None = None) -> dict[str, Any]:
-    return {
-        "available": True,
-        "signed_in": True,
-        **quota.to_dict(),
-        "error": None,
-        "checked_at": time.time() if checked_at is None else checked_at,
-    }
-
-
-def _empty_quota(
-    *,
-    signed_in: bool | None = None,
-    error: str | None = None,
-    checked_at: float | None = None,
+def empty_quota(
+    *, signed_in: bool | None = None, error: str | None = None
 ) -> dict[str, Any]:
+    """The quota of an account of which nothing is known."""
     return {
         "available": False,
         "signed_in": signed_in,
@@ -41,42 +29,29 @@ def _empty_quota(
         "remaining_credits": None,
         "groups": [],
         "error": error,
-        "checked_at": time.time() if checked_at is None else checked_at,
     }
 
 
 async def check_quota(
     agy_path: str | None, *, force: bool = False, cache=QUOTA_CACHE
 ) -> dict[str, Any]:
-    """Locate agy, verify its version and read its account quota.
+    """The account quota that agy tells, or what it told less than a minute ago.
 
     Never raises for agy problems: they are reported in ``available``,
     ``signed_in`` and ``error``.
     """
-    now = time.time()
-    try:
-        binary, _ = locate_agy(agy_path)
-    except AgyError as exc:
-        return _empty_quota(error=str(exc), checked_at=now)
-    try:
-        version = await read_version(binary)
-    except AgyError as exc:
-        return _empty_quota(error=str(exc), checked_at=now)
-    if version < MIN_AGY_VERSION:
-        min_ver = format_version(MIN_AGY_VERSION)
-        return _empty_quota(
-            error=f"agy {format_version(version)} is too old (needs >= {min_ver})",
-            checked_at=now,
-        )
     try:
         quota = await cache.get(agy_path, force=force)
     except AcpAuthRequired:
-        return _empty_quota(signed_in=False, checked_at=time.time())
+        return empty_quota(signed_in=False)
     except Exception as exc:
-        return _empty_quota(
-            error=str(exc) or type(exc).__name__, checked_at=time.time()
-        )
-    return quota_fields(quota)
+        return empty_quota(error=str(exc) or type(exc).__name__)
+    return {
+        "available": True,
+        "signed_in": True,
+        **quota.to_dict(),
+        "error": None,
+    }
 
 
 def probe_fields(probe: AgyProbe) -> dict[str, Any]:
@@ -102,12 +77,11 @@ async def check_status(
     cache=PROBE_CACHE,
     quota_cache=QUOTA_CACHE,
 ) -> dict[str, Any]:
-    """Locate agy, read its version, probe the sign-in and read account quota.
+    """Locate agy, read its version and probe the sign-in.
 
+    A forced check forgets the kept quota: agy may be another one, or signed out.
     Never raises for agy problems: they are reported in ``error`` and the
     ``found`` / ``supported`` / ``signed_in`` fields (``None`` = not known).
-    A quota failure (such as API-key sign-in without account quota) stays inside
-    ``status["quota"]`` and never fails the sign-in check itself.
     """
     status: dict[str, Any] = {
         "found": False,
@@ -122,11 +96,12 @@ async def check_status(
         "default_model": None,
         "models": [],
         "thought_levels": [],
-        "quota": None,
         "error": None,
         "login_command": LOGIN_COMMAND,
         "checked_at": time.time(),
     }
+    if force:
+        quota_cache.forget()
     try:
         binary, source = locate_agy(agy_path)
     except AgyError as exc:
@@ -146,21 +121,9 @@ async def check_status(
         probe = await cache.get(agy_path, force=force)
     except AcpAuthRequired:
         status["signed_in"] = False
-        status["quota"] = _empty_quota(signed_in=False)
         return status
     except Exception as exc:
         status["error"] = str(exc) or type(exc).__name__
         return status
     status.update(probe_fields(probe))
-    if quota_cache is not None:
-        try:
-            quota = await quota_cache.get(agy_path, force=force)
-        except AcpAuthRequired:
-            status["quota"] = _empty_quota(signed_in=False)
-        except Exception as exc:
-            status["quota"] = _empty_quota(
-                signed_in=True, error=str(exc) or type(exc).__name__
-            )
-        else:
-            status["quota"] = quota_fields(quota)
     return status

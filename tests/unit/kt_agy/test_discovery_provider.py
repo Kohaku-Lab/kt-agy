@@ -270,3 +270,7 @@ async def test_backend_plan_windows(fake_agy, monkeypatch):
             "resets_at": 1798727307.0,
         },
     ]
+    for nothing in ("auth", "apikey"):
+        fake_agy.quota(nothing)
+        monkeypatch.setattr("kt_agy.provider.QUOTA_CACHE", QuotaCache())
+        assert await AgyBackend.plan_windows(None) == []

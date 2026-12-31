@@ -5,7 +5,13 @@ import json
 
 import pytest
 
-from kt_agy.errors import AcpAuthRequired, AgyError, AgyProcessError
+from kt_agy.errors import (
+    AcpAuthRequired,
+    AgyError,
+    AgyNoQuotaError,
+    AgyProcessError,
+    AgyVersionError,
+)
 from kt_agy.quota import (
     AgyQuota,
     QuotaBucket,
@@ -126,12 +132,18 @@ async def test_read_quota_handles_credits_tsv_and_errors(fake_agy):
         await read_quota(str(fake_agy.binary))
 
     fake_agy.quota("apikey")
-    with pytest.raises(AgyError, match="GEMINI_API_KEY"):
+    with pytest.raises(AgyNoQuotaError, match="GEMINI_API_KEY"):
         await read_quota(str(fake_agy.binary))
 
     fake_agy.quota("badjson")
     with pytest.raises(AgyProcessError, match="Cannot read agy usage JSON"):
         await read_quota(str(fake_agy.binary))
+
+    asked = len(fake_agy.usage_calls())
+    fake_agy.version("1.4.9")
+    with pytest.raises(AgyVersionError):
+        await read_quota(str(fake_agy.binary))
+    assert len(fake_agy.usage_calls()) == asked
 
 
 async def test_quota_cache_shares_inflight_fetches_and_respects_force():
@@ -157,8 +169,29 @@ async def test_quota_cache_shares_inflight_fetches_and_respects_force():
     gate.set()
     assert await first == sample and await second == sample
     assert calls == ["/bin/agy"]
-    assert cache.peek("/bin/agy") == sample
     await cache.get("/bin/agy")
     assert calls == ["/bin/agy"]
     await cache.get("/bin/agy", force=True)
     assert calls == ["/bin/agy", "/bin/agy"]
+
+
+async def test_quota_cache_keeps_a_failure_and_drops_the_figures_before_it():
+    """A signed-out agy is not started for every look, nor shown with its old figures."""
+    answers = [AgyQuota(groups=()), AcpAuthRequired("auth"), AgyQuota(groups=())]
+    calls = []
+
+    async def fetch(binary):
+        calls.append(binary)
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    cache = QuotaCache(fetch, ttl=60.0)
+    await cache.get(None)
+    with pytest.raises(AcpAuthRequired):
+        await cache.get(None, force=True)
+    with pytest.raises(AcpAuthRequired):
+        await cache.get(None)
+    assert len(calls) == 2
+    assert await cache.get(None, force=True) == answers[2]

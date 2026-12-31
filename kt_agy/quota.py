@@ -18,8 +18,14 @@ from typing import Any
 from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.acp.process import find_agy
-from kt_agy.errors import AcpAuthRequired, AgyError, AgyProcessError
+from kt_agy.errors import (
+    AcpAuthRequired,
+    AgyError,
+    AgyNoQuotaError,
+    AgyProcessError,
+)
 from kt_agy.kt.programs import end_program, start_program
+from kt_agy.version import check_agy_version
 
 logger = get_logger(__name__)
 
@@ -48,6 +54,7 @@ _AUTH_MARKERS = (
     "agy login",
     "agy acp --login",
 )
+_NO_QUOTA_MARKERS = ("quota is not available", "no account quota", "has no quota")
 
 
 @dataclass(frozen=True)
@@ -229,6 +236,8 @@ def _classify_error(message: str) -> AgyError:
     lowered = clean.lower()
     if any(marker in lowered for marker in _AUTH_MARKERS):
         return AcpAuthRequired(clean)
+    if any(marker in lowered for marker in _NO_QUOTA_MARKERS):
+        return AgyNoQuotaError(clean)
     return AgyError(clean)
 
 
@@ -330,8 +339,12 @@ def _failure_message(code: int, stdout: str, stderr: str) -> str:
 
 
 async def read_quota(binary: str | None = None) -> AgyQuota:
-    """Run ``agy usage --json`` (or ``-p /usage`` on older agy) and parse it."""
+    """Run ``agy usage --json`` (or ``-p /usage`` on older agy) and parse it.
+
+    An agy below the supported version is refused before it is asked.
+    """
     resolved = find_agy(binary)
+    await check_agy_version(resolved)
     with tempfile.TemporaryDirectory(
         prefix="kt-agy-quota-", ignore_cleanup_errors=True
     ) as cwd:
@@ -346,38 +359,58 @@ async def read_quota(binary: str | None = None) -> AgyQuota:
 
 
 class QuotaCache:
-    """``read_quota`` results per binary, kept for ``CACHE_SECONDS``, one fetch at a time."""
+    """What agy answered per binary, a failure too, kept for ``ttl`` seconds.
+
+    One agy is asked at a time; ``force`` asks again before the time is over.
+    """
 
     def __init__(self, fetch=read_quota, ttl: float = CACHE_SECONDS):
         self._fetch = fetch
         self._ttl = ttl
         self._key: str | None = None
         self._value: AgyQuota | None = None
-        self._stamp = 0.0
+        self._error: Exception | None = None
+        self._stamp: float | None = None
         self._task: asyncio.Task | None = None
         self._task_key: str | None = None
 
-    def peek(self, binary: str | None = None) -> AgyQuota | None:
-        """The kept quota of ``binary`` (even when expired), without fetching."""
-        return self._value if self._key == binary else None
+    def _is_fresh(self, binary: str | None) -> bool:
+        return (
+            self._stamp is not None
+            and self._key == binary
+            and time.monotonic() - self._stamp < self._ttl
+        )
+
+    def forget(self) -> None:
+        """Let the next one who wants the quota ask agy, whatever was answered."""
+        self._stamp = None
 
     async def get(self, binary: str | None = None, *, force: bool = False) -> AgyQuota:
-        fresh = time.monotonic() - self._stamp < self._ttl
-        if not force and self._value is not None and self._key == binary and fresh:
+        if not force and self._is_fresh(binary):
+            if self._error is not None:
+                raise self._error.with_traceback(None)
             return self._value
         running = self._task is not None and not self._task.done()
         if not running or self._task_key != binary:
-            self._task = asyncio.ensure_future(
-                asyncio.wait_for(self._fetch(binary), QUOTA_TIMEOUT + 5.0)
+            self._task = asyncio.ensure_future(self._ask(binary))
+            # Whoever asked may be gone when it fails.
+            self._task.add_done_callback(
+                lambda task: task.cancelled() or task.exception()
             )
             self._task_key = binary
-        task = self._task
+        return await asyncio.shield(self._task)
+
+    async def _ask(self, binary: str | None) -> AgyQuota:
+        value = error = None
         try:
-            value = await asyncio.shield(task)
+            value = await self._fetch(binary)
         except Exception as exc:
             logger.warning("agy quota read failed", error=str(exc)[:200])
-            raise
-        self._key, self._value, self._stamp = binary, value, time.monotonic()
+            error = exc
+        self._key, self._value, self._error = binary, value, error
+        self._stamp = time.monotonic()
+        if error is not None:
+            raise error
         return value
 
 

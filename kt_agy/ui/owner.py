@@ -7,6 +7,7 @@ It never signs in and never sends a prompt.
 """
 
 import asyncio
+import time
 from typing import Any
 
 from kohakuterrarium.modules.ui_owner import (
@@ -18,11 +19,13 @@ from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.creature.defaults import defaults_file, load_defaults, save_defaults
 from kt_agy.creature.options import AGY_MODES, PROMPT_MODES, AgyOptionError
-from kt_agy.ui.status import check_quota, check_status
+from kt_agy.quota import CACHE_SECONDS
+from kt_agy.ui.status import check_quota, check_status, empty_quota
 
 logger = get_logger(__name__)
 
 MAX_VIEWERS = 64
+KEPT_WITHIN = 0.1
 
 
 def can_edit(context: Any) -> bool:
@@ -39,15 +42,23 @@ class AgyUI(UIOwnerMixin):
         self._status: dict[str, Any] | None = None
         self._task: asyncio.Task | None = None
         self._quota_task: asyncio.Task | None = None
+        self._quota_at = 0.0
         self._viewers: dict[int, Any] = {}
 
     # ── state ──────────────────────────────────────────────────────
 
     async def ui_state(self, context: Any = None) -> dict:
-        """Status, defaults and choices; the first view starts a check."""
+        """Status, defaults and choices; the first view starts a check.
+
+        A later view asks for the quota again, which changes with every turn.
+        """
         self._note_viewer(context)
         if self._status is None:
             self._start_check(force=False)
+        elif self._status.get("signed_in") and self._quota_is_old():
+            check = self._start_quota_check(force=False)
+            # Figures that are kept come at once, without a view of the waiting.
+            await asyncio.wait({check}, timeout=KEPT_WITHIN)
         return await self._state(context)
 
     async def _state(self, context: Any) -> dict:
@@ -88,14 +99,30 @@ class AgyUI(UIOwnerMixin):
 
     async def _run_check(self, force: bool) -> None:
         try:
-            defaults = await asyncio.to_thread(load_defaults)
-            self._status = await self._check(defaults.get("agy_path"), force=force)
+            status = await self._check(await self._agy_path(), force=force)
+            self._status = {**status, "quota": self._known_quota(status)}
         except Exception as exc:
             logger.warning("agy status check failed", error=str(exc))
-            self._status = {"found": False, "error": str(exc)}
+            self._status = {"found": False, "quota": None, "error": str(exc)}
         finally:
             self._task = None if self._task is asyncio.current_task() else self._task
+        if self._status.get("signed_in"):
+            self._start_quota_check(force=force)
         await self._push()
+
+    def _known_quota(self, status: dict[str, Any]) -> dict[str, Any] | None:
+        """What a new status can say of the quota before agy is asked for it."""
+        if status.get("signed_in") is False:
+            return empty_quota(signed_in=False)
+        before = self._status or {}
+        same = before.get("binary") == status.get("binary")
+        return before.get("quota") if same and status.get("signed_in") else None
+
+    def _quota_is_old(self) -> bool:
+        return time.monotonic() - self._quota_at > CACHE_SECONDS
+
+    async def _agy_path(self) -> str | None:
+        return (await asyncio.to_thread(load_defaults)).get("agy_path")
 
     def _start_quota_check(self, *, force: bool) -> asyncio.Task:
         if self._quota_task is None or self._quota_task.done():
@@ -104,13 +131,16 @@ class AgyUI(UIOwnerMixin):
 
     async def _run_quota_check(self, force: bool) -> None:
         try:
-            defaults = await asyncio.to_thread(load_defaults)
-            quota = await self._quota_check(defaults.get("agy_path"), force=force)
+            quota, asked = None, object()
+            # The path may have been changed while agy was asked.
+            while (path := await self._agy_path()) != asked:
+                quota, asked = await self._quota_check(path, force=force), path
             if isinstance(self._status, dict):
                 self._status = {**self._status, "quota": quota}
         except Exception as exc:
             logger.warning("agy quota check failed", error=str(exc))
         finally:
+            self._quota_at = time.monotonic()
             if self._quota_task is asyncio.current_task():
                 self._quota_task = None
         await self._push()

@@ -23,7 +23,7 @@ def scripted(result):
 
 async def test_signed_in_agy_with_tier_and_models(fake_agy, monkeypatch):
     monkeypatch.setenv("KT_AGY_BIN", str(fake_agy.binary))
-    status = await check_status(None, cache=ProbeCache(), quota_cache=QuotaCache())
+    status = await check_status(None, cache=ProbeCache())
     assert status["found"] and status["source"] == "KT_AGY_BIN"
     assert status["binary"] == str(fake_agy.binary)
     assert (status["version"], status["min_version"]) == ("1.5.20", "1.5.0")
@@ -38,31 +38,20 @@ async def test_signed_in_agy_with_tier_and_models(fake_agy, monkeypatch):
     ]
     assert status["models"][2]["thought_levels"] == ["low", "medium", "high"]
     assert status["thought_levels"] == ["low", "high", "xhigh", "medium"]
-    assert status["quota"]["available"] is True
-    assert [g["name"] for g in status["quota"]["groups"]] == [
-        "Gemini Models",
-        "Claude and GPT models",
-    ]
+    assert fake_agy.usage_calls() == []
     assert status["error"] is None and status["login_command"] == LOGIN_COMMAND
     assert fake_agy.received("session/prompt") == []
     assert len(fake_agy.received("session/new")) == 1
     assert not homes_root().exists()
 
 
-async def test_quota_failure_does_not_fail_status_and_check_quota_reports_errors(
-    fake_agy,
-):
-    probe_cache, _ = scripted(AgyProbe(models=(AgyModel("m", "M"),), tier="Pro"))
+async def test_check_quota_reports_errors(fake_agy):
 
     async def fail_quota(_binary):
         raise AgyError("Account quota is not available for API keys")
 
-    status = await check_status(
-        str(fake_agy.binary), cache=probe_cache, quota_cache=QuotaCache(fail_quota)
-    )
-    assert status["signed_in"] is True and status["error"] is None
-    assert status["quota"]["available"] is False
-    assert "API keys" in status["quota"]["error"]
+    failed = await check_quota(str(fake_agy.binary), cache=QuotaCache(fail_quota))
+    assert failed["available"] is False and "API keys" in failed["error"]
 
     ok_quota = QuotaCache(
         lambda _b: asyncio.sleep(

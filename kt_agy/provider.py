@@ -15,7 +15,7 @@ from kohakuterrarium.errors import LLMNotConfiguredError
 from kt_agy.acp.process import find_agy
 from kt_agy.creature.defaults import load_defaults
 from kt_agy.discovery import PROBE_CACHE
-from kt_agy.errors import AgyProcessError
+from kt_agy.errors import AcpAuthRequired, AgyNoQuotaError, AgyProcessError
 from kt_agy.kt.models import DiscoveredModel
 from kt_agy.quota import QUOTA_CACHE
 from kt_agy.variants import agy_variants
@@ -69,9 +69,15 @@ class AgyBackend:
 
     @classmethod
     async def plan_windows(cls, backend: Any) -> list[dict[str, Any]]:
-        """Subscription quota windows for KohakuTerrarium 3.0.3+ Providers / usage views."""
+        """Quota windows for the Providers and usage views of KohakuTerrarium 3.0.3+.
+
+        Empty for an account that is signed out or has no quota.
+        """
         defaults = await asyncio.to_thread(load_defaults)
-        quota = await QUOTA_CACHE.get(defaults.get("agy_path"))
+        try:
+            quota = await QUOTA_CACHE.get(defaults.get("agy_path"))
+        except (AcpAuthRequired, AgyNoQuotaError):
+            return []
         return [
             {
                 "name": group.name,

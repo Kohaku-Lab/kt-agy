@@ -41,6 +41,10 @@ class AgyProcessError(AgyError):
         self.stderr_tail = stderr_tail
 
 
+class AgyNoQuotaError(AgyError):
+    """The account agy is signed in with has no quota that agy can tell."""
+
+
 class AcpConnectionClosed(AgyError, ConnectionError):
     """The ACP stream ended while requests were still waiting for answers."""
 

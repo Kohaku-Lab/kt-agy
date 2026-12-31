@@ -196,9 +196,9 @@ creature starts agy when its saved state is restored.
 ## Dashboard UI
 
 kt-agy ships a KT UI extension (the `ui:` block of `kohaku.yaml`; see KT's
-`docs/en/guides/ui-extensions.md`), localized in English and Simplified
-Chinese (`en`, `zh-CN`). On a single-user host it is on by default; Catalog →
-Installed has its switch.
+`docs/en/guides/ui-extensions.md`) in English, Traditional Chinese and
+Simplified Chinese (`en`, `zh-TW`, `zh-CN`). On a single-user host it is on by
+default; Catalog → Installed has its switch.
 
 **Settings → Antigravity (agy)** (owner: the package handler
 `kt_agy.ui.owner:AgyUI`):
@@ -211,11 +211,12 @@ Installed has its switch.
   `agy acp --login` in a terminal. Settings rechecks a signed-out result
   when you return to the window or browser tab, or reopen this section.
   You can also press **Refresh** at any time.
-- **Quota usage**: remaining account quota per model group (for example
-  5-hour and weekly limits, count-based buckets, AI credits when reported, and
-  reset countdowns / timestamps) read from `agy usage --json` (falling back to
-  `agy -p "/usage" --output-format json` on older 1.5.x builds), with its own
-  **Refresh** button.
+- **Quota**: what is left of the account per group of models (5-hour and weekly
+  limits, counted ones, AI credits when agy tells them) and when each limit
+  starts over, from `agy usage --json` (`agy -p "/usage" --output-format json`
+  on older 1.5.x builds), with a **Refresh** of its own. It shows after the
+  sign-in, which does not wait for it, and is read again when you open the
+  section later.
 - **Models**: the models agy offers, agy's current default model, and each
   model's own thought levels.
 - **Defaults for agy creatures**: see [Default options](#default-options-settings).
@@ -223,13 +224,13 @@ Installed has its switch.
 
 On KohakuTerrarium 3.0.3 and newer, `AgyBackend.plan_windows` (`plan_windows:
 true` in `kohaku.yaml`) also feeds agy's active quota windows into KT's native
-**Settings → Providers** row, `/usage` and `kt usage`.
+**Settings → Providers** row, `/usage` of KT's terminal interface and
+`kt usage`. An account that is signed out or has no quota shows nothing there.
 
 **agy creatures** tab (raw routes `kt_agy.ui.api:router`, served under
 `/api/ext/kt-agy/`):
 
-- **Quota usage**: the same account quota bars and reset times right above your
-  running creatures.
+- **Quota**: the same limits, above your running creatures.
 - **Running agy creatures** of yours in this KT: name, KT
   session, agy session id, model / thought level / mode, the last context use
   (used / size), last turn token counts (input, output, cached, thought) and
@@ -248,10 +249,13 @@ true` in `kohaku.yaml`) also feeds agy's active quota windows into KT's native
 
 - Appears on the right side of the session top bar whenever the active session
   contains an `agy` creature (hidden in non-agy sessions without invoking `agy`).
-- Summarizes the active model group's remaining quota (colored by health) and
-  opens a popover with all quota groups, the focused creature's context / token
-  usage, a **Refresh** action and a shortcut to the **agy creatures** tab. It
-  refreshes automatically when a turn in the session finishes.
+- Shows what is left for the model in use, colored by how much that is. A click
+  opens all limits, the context and token use of the creature in front, a
+  **Refresh** and the way to the **agy creatures** tab.
+- agy is asked when the session opens, a minute after the last answer at the
+  earliest once a turn has ended, when you open the details, and every ten
+  minutes; not while the page is hidden. All views share one answer, a failure
+  too, for 60 seconds.
 
 | Route | Purpose |
 |---|---|
@@ -261,7 +265,7 @@ true` in `kohaku.yaml`) also feeds agy's active quota windows into KT's native
 | `DELETE /api/ext/kt-agy/homes/{name}` | remove a saved home (admin); 409 when in use, 503 when the creatures do not answer, 404 when unknown |
 
 Owner actions (`POST /api/extensions/owner/call`, owner `package:kt-agy`):
-`refresh` (check agy status and quota again), `refresh_quota` (re-read account
+`refresh` (check agy again, its quota after that), `refresh_quota` (re-read account
 quota only) and `save_defaults` (`{"defaults": {...}}`).
 
 ## Known limits
