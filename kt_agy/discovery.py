@@ -20,6 +20,7 @@ from kohakuterrarium.utils.logging import get_logger
 from kt_agy.acp.client import AcpClient
 from kt_agy.acp.process import AgyLaunch, find_agy
 from kt_agy.acp.session import AcpSession
+from kt_agy.creature.defaults import load_defaults
 from kt_agy.errors import AcpRpcError
 from kt_agy.workspace.layout import AgyHome
 
@@ -131,12 +132,13 @@ async def probe_agy(binary: str | None = None) -> AgyProbe:
         AcpAuthRequired: agy is not signed in.
     """
     home = discovery_home()
+    defaults = await asyncio.to_thread(load_defaults)
     await asyncio.to_thread(home.prepare)
     with tempfile.TemporaryDirectory(prefix="kt-agy-models-") as cwd:
         launch = AgyLaunch(
             binary=find_agy(binary),
             cwd=Path(cwd),
-            disable_telemetry=True,
+            disable_telemetry=bool(defaults.get("disable_telemetry")),
             **home.launch_options(),
         )
         client = AcpClient(launch, pid_dir=home.pid_dir)

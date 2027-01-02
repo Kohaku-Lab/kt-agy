@@ -108,9 +108,13 @@ async def test_fetch_models_opens_and_closes_one_session(
     assert list(launch_home.pid_dir.iterdir()) == []
 
 
-async def test_probe_reports_default_model_and_tier(fake_agy, monkeypatch):
+@pytest.mark.parametrize("off", [None, False, True])
+async def test_probe_reports_default_model_and_tier(fake_agy, monkeypatch, off):
     monkeypatch.setenv("KT_AGY_BIN", str(fake_agy.binary))
+    save_defaults({"disable_telemetry": off})
     probe = await probe_agy()
+    [argv] = [line["argv"] for line in fake_agy.received() if "argv" in line]
+    assert ("--disable-telemetry" in argv) is bool(off)
     assert probe.default_model == "gemini-4-neon"
     assert probe.tier == "Fake Tier"
     assert len(probe.models) == 4

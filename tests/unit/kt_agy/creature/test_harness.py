@@ -61,7 +61,8 @@ class TestLifecycle:
             home = Path(flag(argv, "--gemini-dir"))
             assert home.parent == tmp_path / "kt" / "kt-agy" / "creatures"
             assert home.name.startswith("agyc-")
-            assert {"--sandbox", "--disable-telemetry"} <= set(argv)
+            assert "--sandbox" in argv
+            assert not [arg for arg in argv if "telemetry" in arg]
             assert "--include-default-customizations=false" in argv
             assert flag(argv, "--add-dir") == str(extra)
             assert "--agent" not in argv

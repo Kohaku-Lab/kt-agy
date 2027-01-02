@@ -207,17 +207,18 @@ test("helpers: sizes, context, tokens, quota math, form round trip, error messag
   expect(form).toEqual({
     agy_path: "",
     system_prompt_mode: "replace",
-    disable_telemetry: "false",
+    disable_telemetry: "",
     skip_permissions: "",
     approval_timeout: "0",
   })
   expect(defaultsFromForm(form)).toEqual({
     agy_path: null,
     system_prompt_mode: "replace",
-    disable_telemetry: false,
+    disable_telemetry: null,
     skip_permissions: null,
     approval_timeout: 0,
   })
+  expect(formFromDefaults({ disable_telemetry: true }).disable_telemetry).toBe("true")
   expect(formFromDefaults({ skip_permissions: true }).skip_permissions).toBe("true")
   expect(defaultsFromForm({ ...form, skip_permissions: "true" }).skip_permissions).toBe(true)
   expect(activityTone("idle")).toBe("success")
@@ -441,6 +442,9 @@ test("settings: save sends only set keys, keeps the form, reports errors", async
   })
   expect(host.notifications.at(-1)).toEqual({ message: "agy defaults saved", type: "success" })
   expect(wrapper.find("[data-test=save]").attributes("disabled")).toBeDefined()
+
+  const reports = wrapper.find("[data-test=disable_telemetry]")
+  expect(reports.findAll("option").map((o) => o.text())).toEqual(["As in agy", "Off"])
 
   reply = { ok: false, message: "default system_prompt_mode must be one of ..." }
   await wrapper.find("[data-test=disable_telemetry]").setValue("true")

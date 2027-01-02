@@ -194,6 +194,8 @@ export function formFromDefaults(defaults = {}) {
   const form = {}
   for (const key of TEXT_KEYS) form[key] = defaults[key] ?? ""
   for (const key of BOOL_KEYS) form[key] = key in defaults ? String(!!defaults[key]) : ""
+  // KT can only switch the reports off; without that the choice made in agy holds.
+  if (form.disable_telemetry === "false") form.disable_telemetry = ""
   form.approval_timeout = defaults.approval_timeout == null ? "" : String(defaults.approval_timeout)
   return form
 }
@@ -519,9 +521,8 @@ export const SettingsSection = {
         </SettingsRow>
         <SettingsRow :title="kt.t('telemetry')" :hint="kt.t('telemetryHint')">
           <ElSelect v-model="form.disable_telemetry" size="small" style="width: 10rem" :empty-values="[null, undefined]" data-test="disable_telemetry" :disabled="!state.can_edit">
-            <ElOption value="" :label="kt.t('builtinDefault', { value: kt.t('on') })" />
-            <ElOption value="true" :label="kt.t('on')" />
-            <ElOption value="false" :label="kt.t('off')" />
+            <ElOption value="" :label="kt.t('telemetryAsInAgy')" />
+            <ElOption value="true" :label="kt.t('telemetryOff')" />
           </ElSelect>
         </SettingsRow>
         <SettingsRow :title="kt.t('skipPermissions')" :hint="kt.t('skipPermissionsHint')">

@@ -39,7 +39,7 @@ class AgyOptions:
     sandbox: bool = False
     add_dirs: tuple[str, ...] = ()
     approval_timeout: float | None = DEFAULT_APPROVAL_TIMEOUT
-    disable_telemetry: bool = True
+    disable_telemetry: bool = False
     skip_permissions: bool = False
 
     @property
@@ -122,7 +122,7 @@ def parse_options(
         approval_timeout=_timeout(
             body.get("approval_timeout", DEFAULT_APPROVAL_TIMEOUT)
         ),
-        disable_telemetry=bool(body.get("disable_telemetry", True)),
+        disable_telemetry=bool(body.get("disable_telemetry", False)),
         skip_permissions=_flag(body, "skip_permissions"),
     )
 

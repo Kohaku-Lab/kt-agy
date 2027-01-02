@@ -111,11 +111,11 @@ def _dir(parent, name):
 
 class TestCreatureUsesDefaults:
     async def test_defaults_apply_when_extra_body_is_silent(self, agy, tmp_path):
-        save_defaults({"system_prompt_mode": "replace", "disable_telemetry": False})
+        save_defaults({"system_prompt_mode": "replace", "disable_telemetry": True})
         creature, _ = build_agy(tmp_path)
         async with creature:
             [argv] = argv_lines(agy)
-            assert "--disable-telemetry" not in argv
+            assert "--disable-telemetry" in argv
             assert "--agent" in argv
             assert creature._agy_options.replace_prompt
 
@@ -136,11 +136,12 @@ class TestCreatureUsesDefaults:
         async with creature:
             assert flag not in argv_lines(agy)[-1]
 
-    async def test_extra_body_wins(self, agy, tmp_path):
-        save_defaults({"disable_telemetry": False})
-        creature, _ = build_agy(tmp_path, extra_body={"disable_telemetry": True})
+    @pytest.mark.parametrize("off", [True, False])
+    async def test_extra_body_wins(self, agy, tmp_path, off):
+        save_defaults({"disable_telemetry": not off})
+        creature, _ = build_agy(tmp_path, extra_body={"disable_telemetry": off})
         async with creature:
-            assert "--disable-telemetry" in argv_lines(agy)[0]
+            assert ("--disable-telemetry" in argv_lines(agy)[0]) is off
 
     async def test_a_default_agy_path_is_used_and_must_exist(self, agy, tmp_path):
         save_defaults({"agy_path": str(tmp_path / "missing" / "agy")})

@@ -5,7 +5,8 @@ app data in ``<home>/antigravity-cli``, so a KT-owned home replaces the
 user's ``~/.gemini`` for that creature. KT's own files live in ``<home>/kt``.
 
 Without a keyring (Android, Linux in a container, over SSH, in WSL) agy keeps its login
-as files in its app data. A KT-owned home has links to those of the user there.
+as files in its app data. A KT-owned home has links to those of the user there. It has the
+user's installation ids too: one computer is one installation of agy.
 """
 
 import json
@@ -18,6 +19,7 @@ from typing import Any
 from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.workspace.agent_file import AgentSpec
+from kt_agy.workspace.installation import take_installation
 
 logger = get_logger(__name__)
 
@@ -25,6 +27,11 @@ APP_DATA = "antigravity-cli"
 LOGIN_FILE = "antigravity-oauth-token"
 # The login of `agy acp --login`, that of `agy login`, and the mark that the second counts.
 LOGIN_FILES = (LOGIN_FILE, f"{LOGIN_FILE}-unified", f"{LOGIN_FILE}-unified-session")
+
+
+def users_app_data() -> Path:
+    """Where the user's own agy keeps its data."""
+    return Path.home() / ".gemini" / APP_DATA
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -89,8 +96,8 @@ class AgyHome:
         return self.kt_dir / "pids"
 
     def prepare(self) -> "AgyHome":
-        """Create the folders, an empty MCP config and the way to the login. Can be
-        to_thread."""
+        """Create the folders, an empty MCP config, the way to the login and the ids of
+        this computer, before agy starts here. Can be to_thread."""
         for folder in (self.config_dir, self.agents_dir, self.kt_dir, self.pid_dir):
             folder.mkdir(parents=True, exist_ok=True)
         if self.kt_dir.exists() and os.name != "nt":
@@ -98,6 +105,7 @@ class AgyHome:
         if not self.mcp_config_file.exists():
             self.write_mcp_config({})
         self.lead_to_login()
+        take_installation(self.app_data_dir, users_app_data())
         return self
 
     def lead_to_login(self) -> None:
@@ -108,7 +116,7 @@ class AgyHome:
         is done again and again; the login of the user is the one that counts. Where agy
         uses a keyring it finds the login without the links.
         """
-        theirs = Path.home() / ".gemini" / APP_DATA
+        theirs = users_app_data()
         try:
             self.app_data_dir.mkdir(parents=True, exist_ok=True)
             for name in LOGIN_FILES:

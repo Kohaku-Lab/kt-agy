@@ -124,7 +124,7 @@ other keys.
 | `add_dirs` | `[]` | Extra folders agy may use (`--add-dir`). |
 | `agy_path` | PATH | The agy binary. When set, it must exist; no other agy is used instead. `KT_AGY_BIN` also works. |
 | `approval_timeout` | `600` | Seconds to wait for an answer to an agy permission prompt; then it is rejected. `0` waits forever. |
-| `disable_telemetry` | `true` | Start agy with `--disable-telemetry`. |
+| `disable_telemetry` | `false` | `false`: the choice you made in agy holds. `true`: start agy with `--disable-telemetry`, which also changes that choice for your Google account; see [What agy reports to Google](#what-agy-reports-to-google). |
 | `skip_permissions` | `false` | Start agy with `--dangerously-skip-permissions`: agy runs its own tools without asking. Changing it restarts agy before the next turn. |
 
 ### Default options (Settings)
@@ -170,13 +170,47 @@ read back and logged.
 | Resume | The agy session id, home folder, model and settings are saved with the KT session. On resume the same home is reopened and the agy session continued with `session/resume` (no replay). If agy no longer has that session, or its home folder is gone, a new agy conversation begins with the next message, and so it does when agy loses the session while the creature runs; KohakuTerrarium 3.0 says so in the chat, 2.x only in its log. What was said before stays readable in KT, but agy does not know it. |
 | Images | Input images (as `data:` URLs) are attached to prompts; images agy replies with are shown. |
 
+### What agy reports to Google
+
+agy sends usage reports to Google, for a creature as when you start it by hand. You
+decide, in agy: type `/config` there and set **Enable Telemetry**. agy keeps that choice
+with your Google account, so it holds for every agy that is signed in to the account,
+creatures too. Seen with agy 1.6.7:
+
+| Enable Telemetry | agy sends |
+|---|---|
+| on | the conversations themselves, your messages included, and data about its operation |
+| off, or never chosen | data about its operation: starts, errors, durations, counts |
+
+kt-agy adds nothing to this and leaves your choice alone. To switch the reports off:
+
+- **For your account**: **Enable Telemetry** off in agy's `/config`. This is the usual way.
+- **From KT**: **Usage reports to Google → Off** in the Settings section, or
+  `disable_telemetry: true` in a creature's `extra_body`. agy then starts with
+  `--disable-telemetry`, and that process sends neither of the two. With this flag agy also
+  switches **Enable Telemetry** off for your Google account, for your own agy too, also when
+  only one creature sets it. It stays off until you switch it on again in agy.
+  `disable_telemetry: false` in a creature goes before **Off** in Settings; it does not
+  switch on what is off in your account. The quota is read with `agy usage`, which has no
+  such flag.
+
+kt-agy 0.1.9 and older started agy with `--disable-telemetry` unless told otherwise. If you
+used one of them, look in agy's `/config` whether **Enable Telemetry** is as you want it.
+
+What you send to a model goes to Google in any case; that is how agy answers.
+
 ### Where agy keeps its files
 
 Each creature gets an isolated agy home (`--gemini-dir`) at
 `<KT config dir>/kt-agy/creatures/<name>-<id>/`: agy's config (`config/`:
 generated `hooks.json`, custom agent) and data (`antigravity-cli/`, including
-its conversations). Your own `~/.gemini` is not read or written, and you sign in once
-for all homes: agy keeps the login in the keyring of the system. Without a keyring (on a
+its conversations). kt-agy writes nothing into your own `~/.gemini`. It reads two ids there:
+agy numbers each installation (`installation_id`, and `installation_uuid` in
+`jetski_state.pbtxt`), and all homes on this computer, that of model discovery too, get the
+ids of your own agy when agy starts in them, because they are one installation. While your
+own agy has none, they share ids that KT keeps in `<KT config dir>/kt-agy/installation.json`.
+The quota is read by your own agy in its own folder. You sign in once for all homes: agy
+keeps the login in the keyring of the system. Without a keyring (on a
 phone, in a container, over SSH, in WSL) agy keeps it in files in
 `~/.gemini/antigravity-cli/`: `antigravity-oauth-token` after `agy acp --login`,
 `antigravity-oauth-token-unified` after `agy login`, and the empty
@@ -306,7 +340,7 @@ quota only) and `save_defaults` (`{"defaults": {...}}`).
 | `kt_agy.acp` | Asyncio ACP client: starts `agy acp`, checks the version, does JSON-RPC framing, routes answers and notifications, manages sessions, parses `session/update` events, builds prompt content. |
 | `kt_agy.channel` | Local loopback channel between the helpers that agy starts and the KT process (token-checked TCP on `127.0.0.1`; the connection file is `0600`). |
 | `kt_agy.mcp_bridge` | Stdio MCP server that agy starts; forwards tool listing and calls to a KT tool host. A cancelled MCP call cancels the KT call. A call whose connection breaks is not sent again: agy is told that its outcome is unknown. |
-| `kt_agy.workspace` | Agy home layout, custom agent files, `hooks.json`, and the hook command that asks a KT hook host. |
+| `kt_agy.workspace` | Agy home layout, the installation ids, custom agent files, `hooks.json`, and the hook command that asks a KT hook host. |
 | `kt_agy.kt` | What KohakuTerrarium 2.2 and 3.0 have in different places, or only 3.0 has. |
 | `kt_agy.shell` | `helper.sh`: the bridge and the hook command where there is no Python to start, in KohakuTerrarium's app on a phone. KT speaks MCP and answers the hook at its end of the channel; the script only carries lines. |
 | `kt_agy.provider` | The `agy` backend's class: model discovery, plan quota windows and `kt doctor` only. |

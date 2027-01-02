@@ -81,7 +81,7 @@ class Rig:
         return await allow_once(request)
 
     def client(self, **launch) -> AcpClient:
-        options = {**self.home.launch_options(), "disable_telemetry": True, **launch}
+        options = {**self.home.launch_options(), **launch}
         return AcpClient(
             AgyLaunch(binary=find_agy(), cwd=self.ws, **options),
             pid_dir=self.home.pid_dir,

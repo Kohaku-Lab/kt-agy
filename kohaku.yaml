@@ -1,5 +1,5 @@
 name: kt-agy
-version: 0.1.9
+version: 0.1.10
 # 2.2.5 is the first KohakuTerrarium with the ExternalCreature API.
 framework: ">=2.2.5,<4.0.0"
 description: >-
