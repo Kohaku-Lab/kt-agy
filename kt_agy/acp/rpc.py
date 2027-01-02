@@ -13,7 +13,12 @@ from typing import Any
 
 from kohakuterrarium.utils.logging import get_logger
 
-from kt_agy.errors import AcpConnectionClosed, AcpRpcError, rpc_error
+from kt_agy.errors import (
+    SIGN_IN_COMMAND,
+    AcpConnectionClosed,
+    AcpRpcError,
+    rpc_error,
+)
 
 logger = get_logger(__name__)
 
@@ -43,7 +48,8 @@ async def _refuse(method: str, _params: Any) -> Any:
 class JsonRpcConnection:
     """One JSON-RPC peer on ``reader`` / ``writer``.
 
-    ``trace`` sees every decoded message as ``("in" | "out", message)``.
+    ``trace`` sees every decoded message as ``("in" | "out", message)``. ``sign_in`` is the
+    command that an answer without a login names.
     """
 
     def __init__(
@@ -54,12 +60,14 @@ class JsonRpcConnection:
         on_request: RequestHandler | None = None,
         on_notification: NotificationHandler | None = None,
         trace: TraceHook | None = None,
+        sign_in: str = SIGN_IN_COMMAND,
     ):
         self._reader = reader
         self._writer = writer
         self.on_request: RequestHandler = on_request or _refuse
         self.on_notification = on_notification
         self.trace = trace
+        self._sign_in = sign_in
         self._ids = itertools.count(1)
         self._pending: dict[int, asyncio.Future] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -179,6 +187,7 @@ class JsonRpcConnection:
                     int(error.get("code", INTERNAL_ERROR)),
                     str(error.get("message", "")),
                     error.get("data"),
+                    self._sign_in,
                 )
             )
             return

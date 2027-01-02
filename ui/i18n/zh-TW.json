@@ -28,7 +28,7 @@
   "quotaCredits": "AI 點數：{credits}",
   "quotaResetIn": "{countdown}後重設 · {time}",
   "quotaResetAt": "將於 {time} 重設",
-  "quotaSignedOut": "agy 尚未登入。請在終端機執行 agy acp --login。",
+  "quotaSignedOut": "agy 尚未登入。請在終端機執行 {command}。",
   "quotaNone": "agy 沒有提供這個帳號的額度上限。",
   "quotaModels": "適用於 {models}",
   "window5h": "5 小時額度",

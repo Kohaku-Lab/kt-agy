@@ -239,11 +239,18 @@ async def test_steering_prompt_runs_alongside_the_first(fake_agy, tmp_path):
     assert len(fake_agy.received("session/prompt")) == 2
 
 
-async def test_auth_required_becomes_typed_error(fake_agy, tmp_path):
+@pytest.mark.parametrize(
+    ("version", "command"), [("1.5.27", "agy acp --login"), ("1.5.28", "agy login")]
+)
+async def test_without_a_login_the_command_of_this_agy_is_named(
+    fake_agy, tmp_path, version, command
+):
+    fake_agy.version(version)
     async with make_client(fake_agy, tmp_path) as client:
         with pytest.raises(AcpAuthRequired) as info:
             await client.new_session(tmp_path.__class__("/needs-auth"))
-    assert "Sign in to Antigravity yourself" in str(info.value)
+    assert info.value.refusal == {"kind": "sign_in", "command": command}
+    assert f"`{command}`" in str(info.value)
 
 
 async def test_process_exit_mid_turn_fails_the_prompt(fake_agy, tmp_path):

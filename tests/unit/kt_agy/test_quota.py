@@ -128,8 +128,11 @@ async def test_read_quota_handles_credits_tsv_and_errors(fake_agy):
     assert len(tsv.groups) == 2
 
     fake_agy.quota("auth")
-    with pytest.raises(AcpAuthRequired):
-        await read_quota(str(fake_agy.binary))
+    for version, command in (("1.5.20", "agy acp --login"), ("1.6.7", "agy login")):
+        fake_agy.version(version)
+        with pytest.raises(AcpAuthRequired) as signed_out:
+            await read_quota(str(fake_agy.binary))
+        assert signed_out.value.command == command
 
     fake_agy.quota("apikey")
     with pytest.raises(AgyNoQuotaError, match="GEMINI_API_KEY"):

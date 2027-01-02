@@ -737,7 +737,16 @@ test("status-item: asks agy once a minute at most while turns end, and rarely wi
 })
 
 test.each([
-  [{ available: false, signed_in: false, groups: [], error: null }, en.quotaSignedOut],
+  [
+    {
+      available: false,
+      signed_in: false,
+      groups: [],
+      error: null,
+      login_command: "agy acp --login",
+    },
+    "Run agy acp --login in",
+  ],
   [{ available: true, signed_in: true, groups: [], error: null }, en.quotaNone],
   [{ available: false, signed_in: null, groups: [], error: "agy is odd" }, "agy is odd"],
 ])("status-item: says why there is no quota: %o", async (quota, text) => {

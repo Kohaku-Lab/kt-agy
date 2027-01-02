@@ -20,7 +20,12 @@ from kt_agy.acp.rpc import (
     TraceHook,
 )
 from kt_agy.acp.session import AcpSession
-from kt_agy.errors import AcpConnectionClosed, AcpProtocolError, AgyProcessError
+from kt_agy.errors import (
+    AcpConnectionClosed,
+    AcpProtocolError,
+    AgyProcessError,
+    sign_in_command,
+)
 
 logger = get_logger(__name__)
 
@@ -60,7 +65,8 @@ def stdio_mcp_server(
 
 
 class AcpClient:
-    """One ``agy acp`` process and the sessions opened on it."""
+    """One ``agy acp`` process and the sessions opened on it. A ``version`` that is given
+    was checked before."""
 
     def __init__(
         self,
@@ -69,12 +75,12 @@ class AcpClient:
         pid_dir: Path | None = None,
         permission_handler: PermissionHandler | None = None,
         trace: TraceHook | None = None,
-        check_version: bool = True,
+        version: tuple[int, int, int] | None = None,
     ):
         self.process = AgyProcess(launch, pid_dir)
+        self.process.version = version
         self.permission_handler: PermissionHandler = permission_handler or reject_all
         self.trace = trace
-        self.check_version = check_version
         self._connection: JsonRpcConnection | None = None
         self._sessions: dict[str, AcpSession] = {}
         self._early: dict[str, list[SessionEvent]] = {}
@@ -114,13 +120,14 @@ class AcpClient:
 
     async def start(self) -> dict[str, Any]:
         """Start the process and run ``initialize``; returns its result."""
-        await self.process.start(check_version=self.check_version)
+        await self.process.start(check_version=self.process.version is None)
         self._connection = JsonRpcConnection(
             self.process.stdout,
             self.process.stdin,
             on_request=self._on_request,
             on_notification=self._on_notification,
             trace=self.trace,
+            sign_in=sign_in_command(self.process.version),
         )
         self._connection.start()
         self._watch = asyncio.create_task(self._watch_exit())

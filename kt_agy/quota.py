@@ -23,6 +23,7 @@ from kt_agy.errors import (
     AgyError,
     AgyNoQuotaError,
     AgyProcessError,
+    sign_in_command,
 )
 from kt_agy.kt.programs import end_program, start_program
 from kt_agy.version import check_agy_version
@@ -52,6 +53,7 @@ _AUTH_MARKERS = (
     "please log in",
     "please sign in",
     "agy login",
+    "antigravity login",
     "agy acp --login",
 )
 _NO_QUOTA_MARKERS = ("quota is not available", "no account quota", "has no quota")
@@ -344,14 +346,22 @@ async def read_quota(binary: str | None = None) -> AgyQuota:
     An agy below the supported version is refused before it is asked.
     """
     resolved = find_agy(binary)
-    await check_agy_version(resolved)
+    version = await check_agy_version(resolved)
+    try:
+        return await _ask_quota(resolved)
+    except AcpAuthRequired as exc:
+        exc.command = sign_in_command(version)
+        raise
+
+
+async def _ask_quota(binary: str) -> AgyQuota:
     with tempfile.TemporaryDirectory(
         prefix="kt-agy-quota-", ignore_cleanup_errors=True
     ) as cwd:
-        code, out, err = await _run_agy_command(resolved, ("usage", "--json"), cwd)
+        code, out, err = await _run_agy_command(binary, ("usage", "--json"), cwd)
         if code != 0 and _is_unknown_usage_subcommand(out, err):
             code, out, err = await _run_agy_command(
-                resolved, ("-p", "/usage", "--output-format", "json"), cwd
+                binary, ("-p", "/usage", "--output-format", "json"), cwd
             )
     if code != 0:
         raise _classify_error(_failure_message(code, out, err))

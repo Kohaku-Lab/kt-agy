@@ -2,11 +2,13 @@
 
 import asyncio
 
+import pytest
+
 from kt_agy.creature.home import homes_root
 from kt_agy.discovery import AgyModel, AgyProbe, ProbeCache
 from kt_agy.errors import AcpAuthRequired, AgyError
 from kt_agy.quota import AgyQuota, QuotaBucket, QuotaCache, QuotaGroup
-from kt_agy.ui.status import LOGIN_COMMAND, check_quota, check_status
+from kt_agy.ui.status import check_quota, check_status
 
 
 def scripted(result):
@@ -39,7 +41,7 @@ async def test_signed_in_agy_with_tier_and_models(fake_agy, monkeypatch):
     assert status["models"][2]["thought_levels"] == ["low", "medium", "high"]
     assert status["thought_levels"] == ["low", "high", "xhigh", "medium"]
     assert fake_agy.usage_calls() == []
-    assert status["error"] is None and status["login_command"] == LOGIN_COMMAND
+    assert status["error"] is None
     assert fake_agy.received("session/prompt") == []
     assert len(fake_agy.received("session/new")) == 1
     assert not homes_root().exists()
@@ -72,9 +74,11 @@ async def test_check_quota_reports_errors(fake_agy):
         and checked["groups"][0]["buckets"][0]["remaining_fraction"] == 0.75
     )
 
-    auth_quota = QuotaCache(scripted(AcpAuthRequired("auth"))[0]._fetch)
+    refused = AcpAuthRequired("auth", command="agy acp --login")
+    auth_quota = QuotaCache(scripted(refused)[0]._fetch)
     signed_out = await check_quota(str(fake_agy.binary), cache=auth_quota)
     assert signed_out["available"] is False and signed_out["signed_in"] is False
+    assert signed_out["login_command"] == "agy acp --login"
 
 
 async def test_cached_probe_and_forced_refresh(fake_agy):
@@ -88,11 +92,15 @@ async def test_cached_probe_and_forced_refresh(fake_agy):
     assert calls == [path, path]
 
 
-async def test_not_signed_in(fake_agy):
+@pytest.mark.parametrize(
+    ("version", "command"), [("1.5.27", "agy acp --login"), ("1.6.7", "agy login")]
+)
+async def test_not_signed_in(fake_agy, version, command):
+    fake_agy.version(version)
     cache, _ = scripted(AcpAuthRequired("Authentication required"))
     status = await check_status(str(fake_agy.binary), cache=cache)
     assert status["signed_in"] is False and status["error"] is None
-    assert status["models"] == []
+    assert status["models"] == [] and status["login_command"] == command
 
 
 async def test_probe_failure_is_reported(fake_agy):

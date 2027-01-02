@@ -28,7 +28,7 @@
   "quotaCredits": "AI credits: {credits}",
   "quotaResetIn": "resets in {countdown} · {time}",
   "quotaResetAt": "resets at {time}",
-  "quotaSignedOut": "agy is not signed in. Run agy acp --login in a terminal.",
+  "quotaSignedOut": "agy is not signed in. Run {command} in a terminal.",
   "quotaNone": "agy tells no limits for this account.",
   "quotaModels": "For {models}",
   "window5h": "5-hour limit",

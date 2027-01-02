@@ -89,7 +89,7 @@ async def test_error_answers_raise_typed_errors(pair):
     )
     with pytest.raises(AcpAuthRequired) as signed_out:
         await task
-    told = {"kind": "sign_in", "command": "agy acp --login"}
+    told = {"kind": "sign_in", "command": "agy login"}
     assert signed_out.value.refusal == told
 
 

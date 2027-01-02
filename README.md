@@ -20,9 +20,9 @@ agy 1.5.0 or newer.
   yourself (off by default).
 - It has no login of its own. It never reads, copies or stores agy
   credentials, never calls Google APIs and never changes the agy binary. Sign
-  in yourself: run `agy acp --login` in a terminal; in KohakuTerrarium's app on a phone, press
-  **Sign in** in its row under Settings, which runs the same command. Where agy keeps
-  its login is [below](#where-agy-keeps-its-files).
+  in yourself: run `agy login` in a terminal (`agy acp --login` with an agy older than
+  1.5.28); in KohakuTerrarium's app on a phone, press **Sign in** in its row under
+  Settings. Where agy keeps its login is [below](#where-agy-keeps-its-files).
 - It needs agy `>= 1.5.0` and checks the version before it starts agy.
 
 ## Install
@@ -177,15 +177,18 @@ Each creature gets an isolated agy home (`--gemini-dir`) at
 generated `hooks.json`, custom agent) and data (`antigravity-cli/`, including
 its conversations). Your own `~/.gemini` is not read or written, and you sign in once
 for all homes: agy keeps the login in the keyring of the system. Without a keyring (on a
-phone, in a container, over SSH, in WSL) agy keeps it in the file
-`~/.gemini/antigravity-cli/antigravity-oauth-token`, and each home has a link to that
-file. When agy renews the login while a creature runs, it puts a file of its own in place
-of the link; kt-agy lays the link anew at the next turn and when agy ends. So signing out
-or in with another account counts for every creature from its next start. kt-agy never
-opens the file. The home is kept while the KT session can be resumed, and deleted when
-the creature stops without a session store. Homes of deleted KT sessions are
-not removed automatically; remove them in the **agy creatures** dashboard
-tab (see below). A home of a creature with a session store records its KT
+phone, in a container, over SSH, in WSL) agy keeps it in files in
+`~/.gemini/antigravity-cli/`: `antigravity-oauth-token` after `agy acp --login`,
+`antigravity-oauth-token-unified` after `agy login`, and the empty
+`antigravity-oauth-token-unified-session`, which says that the second one counts. Each
+home has links to all three. When agy renews the login while a creature runs, it puts a
+file of its own in place of a link; kt-agy lays the link anew at the next turn and when
+agy ends. So signing out or in with another account counts for every creature from its
+next start. kt-agy never opens the files. On Windows without the keyring, the links need
+the right to make symbolic links (Developer Mode). The home is kept while the KT session
+can be resumed, and deleted when the creature stops without a session store. Homes of
+deleted KT sessions are not removed automatically; remove them in the **agy creatures**
+dashboard tab (see below). A home of a creature with a session store records its KT
 session file in `kt/session.json`. Model discovery uses
 `<KT config dir>/kt-agy/discovery/`.
 
@@ -208,7 +211,7 @@ default; Catalog → Installed has its switch.
   1.5.0), and the sign-in state with the account tier. The check is the
   same probe model discovery uses: it starts `agy acp`, opens and closes one
   session and never sends a prompt. If you see **Not signed in**, run
-  `agy acp --login` in a terminal. Settings rechecks a signed-out result
+  the command beside it in a terminal. Settings rechecks a signed-out result
   when you return to the window or browser tab, or reopen this section.
   You can also press **Refresh** at any time.
 - **Quota**: what is left of the account per group of models (5-hour and weekly

@@ -28,7 +28,7 @@
   "quotaCredits": "AI 点数：{credits}",
   "quotaResetIn": "{countdown}后重置 · {time}",
   "quotaResetAt": "{time} 重置",
-  "quotaSignedOut": "agy 尚未登录。请在终端运行 agy acp --login。",
+  "quotaSignedOut": "agy 尚未登录。请在终端运行 {command}。",
   "quotaNone": "agy 没有给出这个账号的额度限制。",
   "quotaModels": "适用于 {models}",
   "window5h": "5 小时额度",

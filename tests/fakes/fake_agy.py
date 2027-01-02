@@ -5,7 +5,7 @@ JSON-RPC on stdio. Every message it receives is appended to ``$FAKE_AGY_LOG``
 (the command line first, as ``{"argv": [...]}``). ``$FAKE_AGY_MODE`` may be
 ``idle`` (sleep forever), ``hang`` (ignore stdin EOF), ``badproto`` or ``leaves``
 (start a program with a session of its own, log ``{"left": pid}``, end at EOF) or
-``no-keyring`` (its login is a file in its app data, see ``account``).
+``no-keyring`` (its login is files in its app data, see ``account``).
 
 A prompt's first word picks its script:
 
@@ -73,6 +73,7 @@ def argv_value(flag: str) -> str | None:
 # From this version on it copies sessions, also from an earlier message.
 VERSION = os.environ.get("FAKE_AGY_VERSION", "1.5.20")
 FORKS = tuple(map(int, VERSION.split("."))) >= (1, 5, 28)
+UNIFIED = tuple(map(int, VERSION.split("."))) >= (1, 5, 32)
 GEMINI_DIR = argv_value("--gemini-dir")
 AGENT = argv_value("--agent")
 APP_DATA = "antigravity-cli"
@@ -251,10 +252,13 @@ def save_state() -> None:
 
 def account() -> str | None:
     """Who is signed in, as agy does it without a keyring: the login is a file in the app
-    data. A login that ran out is renewed: a new file takes the place of what was there.
+    data, another one when a third file says that it came from ``agy login``. A login that
+    ran out is renewed: a new file takes the place of what was there.
     """
     folder = os.path.join(GEMINI_DIR or os.path.expanduser("~/.gemini"), APP_DATA)
     path = os.path.join(folder, "antigravity-oauth-token")
+    if UNIFIED and os.path.exists(f"{path}-unified-session"):
+        path += "-unified"
     try:
         with open(path, encoding="utf-8") as handle:
             login = json.load(handle)
@@ -943,7 +947,10 @@ def run_usage() -> None:
         sys.stderr.write('Error: unexpected argument "usage".\n')
         sys.exit(2)
     if QUOTA_MODE == "auth" or (MODE == "no-keyring" and account() is None):
-        sys.stderr.write("Error: Not signed in. Run `agy acp --login`.\n")
+        sys.stderr.write(
+            "Error: Please sign in to view account usage. Launch the CLI without "
+            "arguments to sign in.\n"
+        )
         sys.exit(1)
     if QUOTA_MODE == "apikey":
         sys.stderr.write(

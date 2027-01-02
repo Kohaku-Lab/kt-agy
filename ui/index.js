@@ -143,7 +143,8 @@ export function groupText(group, t) {
 export function quotaMessage(quota, t) {
   if (!quota) return t("noQuota")
   if (quota.error) return quota.error
-  if (quota.signed_in === false) return t("quotaSignedOut")
+  if (quota.signed_in === false)
+    return t("quotaSignedOut", { command: quota.login_command || "agy login" })
   return t(quota.available ? "quotaNone" : "noQuota")
 }
 
@@ -479,7 +480,7 @@ export const SettingsSection = {
         <SettingsRow :title="kt.t('version')" :status="version.text" :tone="version.tone" data-test="version" />
         <SettingsRow :title="kt.t('signIn')" :status="signin.text" :tone="signin.tone" data-test="signin">
           <template #detail>
-            <p v-if="signin.login" class="kt-text-caption agy-hint" data-test="login-hint">{{ kt.t("loginHint") }} <code>{{ status?.login_command || "agy acp --login" }}</code></p>
+            <p v-if="signin.login" class="kt-text-caption agy-hint" data-test="login-hint">{{ kt.t("loginHint") }} <code>{{ status?.login_command || "agy login" }}</code></p>
           </template>
         </SettingsRow>
       </SettingsGroup>

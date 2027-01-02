@@ -11,15 +11,21 @@ from typing import Any
 
 from kt_agy.acp.process import locate_agy
 from kt_agy.discovery import PROBE_CACHE, AgyProbe
-from kt_agy.errors import SIGN_IN_COMMAND, AcpAuthRequired, AgyError
+from kt_agy.errors import (
+    SIGN_IN_COMMAND,
+    AcpAuthRequired,
+    AgyError,
+    sign_in_command,
+)
 from kt_agy.quota import QUOTA_CACHE
 from kt_agy.version import MIN_AGY_VERSION, format_version, read_version
 
-LOGIN_COMMAND = SIGN_IN_COMMAND
-
 
 def empty_quota(
-    *, signed_in: bool | None = None, error: str | None = None
+    *,
+    signed_in: bool | None = None,
+    error: str | None = None,
+    login_command: str = SIGN_IN_COMMAND,
 ) -> dict[str, Any]:
     """The quota of an account of which nothing is known."""
     return {
@@ -29,6 +35,7 @@ def empty_quota(
         "remaining_credits": None,
         "groups": [],
         "error": error,
+        "login_command": login_command,
     }
 
 
@@ -42,8 +49,8 @@ async def check_quota(
     """
     try:
         quota = await cache.get(agy_path, force=force)
-    except AcpAuthRequired:
-        return empty_quota(signed_in=False)
+    except AcpAuthRequired as exc:
+        return empty_quota(signed_in=False, login_command=exc.command)
     except Exception as exc:
         return empty_quota(error=str(exc) or type(exc).__name__)
     return {
@@ -97,7 +104,7 @@ async def check_status(
         "models": [],
         "thought_levels": [],
         "error": None,
-        "login_command": LOGIN_COMMAND,
+        "login_command": SIGN_IN_COMMAND,
         "checked_at": time.time(),
     }
     if force:
@@ -114,6 +121,7 @@ async def check_status(
         status["error"] = str(exc)
         return status
     status["version"] = format_version(version)
+    status["login_command"] = sign_in_command(version)
     status["supported"] = version >= MIN_AGY_VERSION
     if not status["supported"]:
         return status

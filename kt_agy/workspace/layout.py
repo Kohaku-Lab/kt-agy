@@ -5,7 +5,7 @@ app data in ``<home>/antigravity-cli``, so a KT-owned home replaces the
 user's ``~/.gemini`` for that creature. KT's own files live in ``<home>/kt``.
 
 Without a keyring (Android, Linux in a container, over SSH, in WSL) agy keeps its login
-as a file in its app data. A KT-owned home has a link to the one of the user there.
+as files in its app data. A KT-owned home has links to those of the user there.
 """
 
 import json
@@ -23,6 +23,8 @@ logger = get_logger(__name__)
 
 APP_DATA = "antigravity-cli"
 LOGIN_FILE = "antigravity-oauth-token"
+# The login of `agy acp --login`, that of `agy login`, and the mark that the second counts.
+LOGIN_FILES = (LOGIN_FILE, f"{LOGIN_FILE}-unified", f"{LOGIN_FILE}-unified-session")
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -30,6 +32,22 @@ def _write_atomic(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
+
+
+def _lead(link: Path, login: Path) -> None:
+    """Make ``link`` lead to ``login``. On Windows, where few users may make links, only
+    while ``login`` is there."""
+    is_there = login.exists()
+    if sys.platform == "win32" and not is_there:
+        link.unlink(missing_ok=True)
+        return
+    if link.is_symlink():
+        leads = link.exists() and link.samefile(login)
+        if leads or (not is_there and os.readlink(link) == str(login)):
+            return
+    fresh = link.with_name(f"{link.name}.{uuid.uuid4().hex[:8]}")
+    fresh.symlink_to(login)
+    fresh.replace(link)
 
 
 class AgyHome:
@@ -83,24 +101,18 @@ class AgyHome:
         return self
 
     def lead_to_login(self) -> None:
-        """Link the login file of this home to the one of the user, which may not be there
+        """Link the login files of this home to those of the user, which may not be there
         yet. Can be to_thread.
 
-        agy puts a file of its own in place of the link when it renews the login, so this
+        agy puts a file of its own in place of a link when it renews the login, so this
         is done again and again; the login of the user is the one that counts. Where agy
-        uses a keyring it does not look at the link.
+        uses a keyring it finds the login without the links.
         """
-        if sys.platform in ("win32", "darwin"):
-            return
-        link = self.app_data_dir / LOGIN_FILE
-        login = Path.home() / ".gemini" / APP_DATA / LOGIN_FILE
+        theirs = Path.home() / ".gemini" / APP_DATA
         try:
-            if link.is_symlink() and os.readlink(link) == str(login):
-                return
-            link.parent.mkdir(parents=True, exist_ok=True)
-            fresh = link.with_name(f"{LOGIN_FILE}.{uuid.uuid4().hex[:8]}")
-            fresh.symlink_to(login)
-            fresh.replace(link)
+            self.app_data_dir.mkdir(parents=True, exist_ok=True)
+            for name in LOGIN_FILES:
+                _lead(self.app_data_dir / name, theirs / name)
         except OSError as exc:
             logger.warning(
                 "agy may not find its login: no link to it can be made",

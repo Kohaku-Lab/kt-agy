@@ -6,11 +6,15 @@ a heading and a way out: a ``kind``, and the ``command`` to sign in or a ``note`
 
 from kohakuterrarium.errors import KTError
 
-SIGN_IN_COMMAND = "agy acp --login"
-SIGN_IN_HINT = (
-    f"Sign in to Antigravity yourself: run `{SIGN_IN_COMMAND}` in a terminal. "
-    "kt-agy never handles credentials."
-)
+SIGN_IN_COMMAND = "agy login"
+# The first agy with that command, and how an older one signs in.
+LOGIN_SINCE = (1, 5, 28)
+OLDER_SIGN_IN = "agy acp --login"
+
+
+def sign_in_command(version: tuple[int, int, int] | None) -> str:
+    """What somebody types to sign in to an agy of this ``version`` (``None``: not known)."""
+    return OLDER_SIGN_IN if version and version < LOGIN_SINCE else SIGN_IN_COMMAND
 
 
 class AgyError(KTError, RuntimeError):
@@ -60,15 +64,25 @@ class AcpRpcError(AgyError):
 
 
 class AcpAuthRequired(AcpRpcError):
-    """``agy acp`` answered ``Authentication required`` (code -32000)."""
+    """agy is not signed in: ``Authentication required`` of ``agy acp`` (code -32000), or
+    the same in the words of another command. ``command`` signs in."""
 
-    refusal = {"kind": "sign_in", "command": SIGN_IN_COMMAND}
-
-    def __init__(self, message: str, data: object = None):
+    def __init__(
+        self, message: str, data: object = None, command: str = SIGN_IN_COMMAND
+    ):
         super().__init__(-32000, message, data)
+        self.command = command
+
+    @property
+    def refusal(self) -> dict[str, str]:
+        return {"kind": "sign_in", "command": self.command}
 
     def __str__(self) -> str:
-        return f"Antigravity is not signed in ({self.rpc_message}). {SIGN_IN_HINT}"
+        return (
+            f"Antigravity is not signed in ({self.rpc_message}). Sign in to Antigravity "
+            f"yourself: run `{self.command}` in a terminal. kt-agy never handles "
+            "credentials."
+        )
 
 
 class AgySessionLostError(AgyError):
@@ -95,8 +109,10 @@ class BridgeAuthError(BridgeError, PermissionError):
     """A channel peer presented a wrong or missing token."""
 
 
-def rpc_error(code: int, message: str, data: object = None) -> AcpRpcError:
-    """The typed exception for a JSON-RPC error answer."""
+def rpc_error(
+    code: int, message: str, data: object = None, sign_in: str = SIGN_IN_COMMAND
+) -> AcpRpcError:
+    """The typed exception for a JSON-RPC error answer of an agy that ``sign_in`` signs in."""
     if code == -32000 and "auth" in message.lower():
-        return AcpAuthRequired(message, data)
+        return AcpAuthRequired(message, data, sign_in)
     return AcpRpcError(code, message, data)

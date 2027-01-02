@@ -70,6 +70,7 @@ class AgyHarnessMixin:
     def _init_agy_harness_state(self) -> None:
         self._agy_options = AgyOptions()
         self._agy_binary: str | None = None
+        self._agy_version: tuple[int, int, int] | None = None
         self._agy_home: AgyHome | None = None
         self._agy_home_used = False
         self._agy_channel: ChannelServer | None = None
@@ -100,7 +101,7 @@ class AgyHarnessMixin:
             defaults,
         )
         self._agy_binary = find_agy(self._agy_options.agy_path)
-        await check_agy_version(self._agy_binary)
+        self._agy_version = await check_agy_version(self._agy_binary)
         self._agy_tool_host = CreatureToolHost(self.host)
         self._agy_hook_host = CreatureHookHost(self.host, self.config.name)
         self._agy_approvals = ApprovalBroker(
@@ -345,7 +346,7 @@ class AgyHarnessMixin:
             launch,
             pid_dir=home.pid_dir,
             permission_handler=self._agy_approvals,
-            check_version=False,
+            version=self._agy_version,
         )
         self._agy_client = client
         try:

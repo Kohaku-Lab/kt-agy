@@ -238,25 +238,37 @@ class TestLifecycle:
         assert argv_lines(agy) == []
 
 
-@pytest.mark.skipif(
-    sys.platform in ("win32", "darwin"), reason="agy has the keyring of the system"
+@pytest.mark.skipif(sys.platform == "win32", reason="few users there may make links")
+@pytest.mark.parametrize(
+    ("version", "command", "kind"),
+    [("1.5.20", "agy acp --login", ""), ("1.6.7", "agy login", "-unified")],
 )
 class TestWithoutAKeyring:
-    async def test_one_sign_in_counts_for_every_home(self, agy, tmp_path, store):
+    async def test_one_sign_in_counts_for_every_home(
+        self, agy, tmp_path, store, version, command, kind
+    ):
         """Else a phone says "not signed in" however often its user signs in."""
         agy.mode("no-keyring")
-        login = Path.home() / ".gemini/antigravity-cli/antigravity-oauth-token"
+        agy.version(version)
+        folder = Path.home() / ".gemini/antigravity-cli"
+        every = "antigravity-oauth-token*"
+        old = folder / "antigravity-oauth-token"
+        login = folder / f"{old.name}{kind}"
 
         def sign_in(account: str) -> None:
-            login.parent.mkdir(parents=True, exist_ok=True)
+            folder.mkdir(parents=True, exist_ok=True)
+            # What an earlier sign-in left does not count beside a new one.
+            old.write_text(json.dumps({"account": "before", "expired": True}))
             login.write_text(json.dumps({"account": account, "expired": True}))
+            if kind:
+                (folder / f"{login.name}-session").touch()
 
         creature, _ = build_agy(tmp_path)
         creature.attach_session_store(store)
         async with creature:
             # --- the home was there before the login ----------------------
             result = await creature.run("whoami", raise_on_error=False)
-            assert result.status == "error" and "sign" in result.error.lower()
+            assert result.status == "error" and f"`{command}`" in result.error
             sign_in("first")
             assert (await creature.run("whoami")).text == "first"
             assert len(argv_lines(agy)) == 1 and await fetch_models()
@@ -271,12 +283,13 @@ class TestWithoutAKeyring:
             own = home / "antigravity-cli" / login.name
             assert own.is_file() and not own.is_symlink()
             copied = copy_home(creature._agy_home, new_home("copy"))
-            assert not (copied.app_data_dir / login.name).exists()
+            assert not list(copied.app_data_dir.glob(every))
 
         # --- signed out: no home keeps the login ---------------------------
-        login.unlink()
+        for one in folder.glob(every):
+            one.unlink()
         homes = tmp_path / "kt" / "kt-agy"
-        assert not [one for one in homes.rglob(f"{login.name}*") if one.is_file()]
+        assert not [one for one in homes.rglob(every) if one.is_file()]
         later, _ = build_agy(tmp_path)
         later.attach_session_store(store)
         async with later:

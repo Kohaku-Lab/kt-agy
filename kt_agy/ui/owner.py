@@ -19,6 +19,7 @@ from kohakuterrarium.utils.logging import get_logger
 
 from kt_agy.creature.defaults import defaults_file, load_defaults, save_defaults
 from kt_agy.creature.options import AGY_MODES, PROMPT_MODES, AgyOptionError
+from kt_agy.errors import SIGN_IN_COMMAND
 from kt_agy.quota import CACHE_SECONDS
 from kt_agy.ui.status import check_quota, check_status, empty_quota
 
@@ -113,7 +114,8 @@ class AgyUI(UIOwnerMixin):
     def _known_quota(self, status: dict[str, Any]) -> dict[str, Any] | None:
         """What a new status can say of the quota before agy is asked for it."""
         if status.get("signed_in") is False:
-            return empty_quota(signed_in=False)
+            command = status.get("login_command") or SIGN_IN_COMMAND
+            return empty_quota(signed_in=False, login_command=command)
         before = self._status or {}
         same = before.get("binary") == status.get("binary")
         return before.get("quota") if same and status.get("signed_in") else None
